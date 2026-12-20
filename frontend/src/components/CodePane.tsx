@@ -11,11 +11,23 @@ interface Props {
 
 export const CodePane: React.FC<Props> = ({ code, onChange, activeLine, locals, isPlaying }) => {
   const [editing, setEditing] = useState(false);
+  const linesContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!editing && activeLine && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({ block: 'nearest', behavior: isPlaying ? 'auto' : 'smooth' });
+    const container = linesContainerRef.current;
+    const row = activeLineRef.current;
+    if (!editing && activeLine && container && row) {
+      const rowTop = row.offsetTop;
+      const rowBottom = rowTop + row.offsetHeight;
+      const viewTop = container.scrollTop;
+      const viewBottom = viewTop + container.clientHeight;
+      if (rowTop < viewTop || rowBottom > viewBottom) {
+        container.scrollTo({
+          top: Math.max(0, rowTop - container.clientHeight / 2),
+          behavior: isPlaying ? 'auto' : 'smooth',
+        });
+      }
     }
   }, [activeLine, editing, isPlaying]);
 
@@ -56,7 +68,12 @@ export const CodePane: React.FC<Props> = ({ code, onChange, activeLine, locals, 
           spellCheck={false}
         />
       ) : (
-        <div className="code-lines-view" onDoubleClick={() => setEditing(true)} title="Double-click to edit">
+        <div
+          ref={linesContainerRef}
+          className="code-lines-view"
+          onDoubleClick={() => setEditing(true)}
+          title="Double-click to edit"
+        >
           {lines.map((ln, idx) => {
             const lineNum = idx + 1;
             const isActive = activeLine === lineNum;

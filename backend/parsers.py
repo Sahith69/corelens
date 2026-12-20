@@ -284,7 +284,11 @@ def parse_lackey_output(
             elif "curr = curr->next" in expr and ev["region"] == "heap":
                 var_name = var_name or f"node[{node_idx}].next"
                 next_target = next(
-                    (nxt["offset"] for nxt in slice_events[idx + 1 : idx + 6] if "curr->value" in nxt["expr"]),
+                    (
+                        nxt["offset"]
+                        for nxt in slice_events[idx + 1 : idx + 8]
+                        if nxt.get("region") == "heap" and "curr->value" in nxt["expr"]
+                    ),
                     None,
                 )
                 value = next_target if next_target else "NULL"
@@ -305,6 +309,19 @@ def parse_lackey_output(
                 var_name = var_name or f"heap_buf[{pool_read_idx}]"
                 value = value or str(52 + pool_read_idx)
                 pool_read_idx += 1
+
+        if var_name == "curr" and ev["region"] == "stack" and ("curr->value" in expr or "curr = curr->next" in expr):
+            curr_target = next(
+                (
+                    nxt["offset"]
+                    for nxt in slice_events[idx + 1 : idx + 6]
+                    if nxt.get("region") == "heap" and "curr->value" in nxt["expr"]
+                ),
+                None,
+            )
+            if curr_target:
+                value = curr_target
+                points_to = curr_target
 
         if not var_name:
             var_name = ev["region"]
