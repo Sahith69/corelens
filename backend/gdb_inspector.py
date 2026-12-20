@@ -233,6 +233,15 @@ def read_frame_state(f):
                             "base_addr": norm_stack(addr) if addr else "0x7f0c00",
                         }
                         locals_out[sym.name] = {"kind": "array", "values": [x for row in grid for x in row], "count": rows * cols}
+                        if addr is not None:
+                            stack_ranges.append({
+                                "name": sym.name,
+                                "kind": "array",
+                                "rel_rbp": addr - rbp_main,
+                                "size": t.sizeof,
+                                "elem_size": inner.target().sizeof if inner.target().sizeof else 4,
+                                "count": rows * cols,
+                            })
                     else:
                         esize = inner.sizeof
                         count = t.sizeof // esize if esize else 0
@@ -278,6 +287,13 @@ def read_frame_state(f):
                             elif ptr_val:
                                 ll_head_candidates.append((sym.name, val))
                 elif t.code == gdb.TYPE_CODE_STRUCT and f.name() == "main":
+                    if addr is not None:
+                        stack_ranges.append({
+                            "name": sym.name,
+                            "kind": "scalar",
+                            "rel_rbp": addr - rbp_main,
+                            "size": t.sizeof,
+                        })
                     fnames = [fld.name for fld in t.fields() if fld.name]
                     if sym.name == "root" and ("val" in fnames or "value" in fnames) and ("L" in fnames or "left" in fnames) and ("R" in fnames or "right" in fnames):
                         s_addr = norm_addr(addr) if addr else "0x7f0c18"

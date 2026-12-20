@@ -32,7 +32,7 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
           <div className="frames-list">
             {frames.map((fr, idx) => {
               const isLeafReturn =
-                idx === frames.length - 1 && fr.args.includes('n=1') && step.line === 5;
+                idx === frames.length - 1 && fr.args.includes('n=1') && (step.line === 4 || step.line === 5);
               return (
                 <div key={`${fr.name}-${fr.addr}-${idx}`} className="call-frame-card">
                   <div className="call-frame-head">

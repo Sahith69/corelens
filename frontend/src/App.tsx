@@ -136,7 +136,12 @@ export function App() {
     if (activeDemo?.view && activeDemo.view !== 'memory' && gdbSteps.length > 0) {
       return activeDemo.view;
     }
-    // Auto-detect representation for Custom Code (or edited demos) from GDB trace
+    // Keep Heap linked_list_traversal / pool_list in memory-box mode so cache bands & arrows show
+    const usesMalloc = code.includes('malloc(') || code.includes('calloc(');
+    if (activeDemo?.view === 'memory' && usesMalloc) {
+      return 'memory';
+    }
+    // Auto-detect representation for Stack mode or Custom Code from GDB trace
     if (gdbSteps.some((s) => s.bst && s.bst.nodes && s.bst.nodes.length > 0)) return 'bst_tree';
     if (gdbSteps.some((s) => s.hash_table && s.hash_table.buckets.length > 0)) return 'hash_table';
     if (gdbSteps.some((s) => s.linked_list && s.linked_list.nodes.length > 0)) return 'linked_list';
@@ -144,7 +149,7 @@ export function App() {
     const hasHeap = timelineA.some((e) => e.region === 'heap');
     if (!hasHeap && gdbSteps.some((s) => s.frames && s.frames.length > 1)) return 'call_frames';
     return 'memory';
-  }, [isCompare, activeDemo, gdbSteps, timelineA]);
+  }, [isCompare, activeDemo, gdbSteps, timelineA, code]);
   const activeView = detectedView;
   const maxSteps =
     activeView !== 'memory'
