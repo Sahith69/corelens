@@ -1,13 +1,22 @@
 #include <stdio.h>
+#include <stdlib.h>
+
+#define N 6
 
 int main(void) {
-    int arr[3] = {10, 20, 30};
-    int sum = 0;
+    int *arr = (int *)malloc(N * sizeof(int));
+    if (!arr) return 1;
 
-    for (int i = 0; i < 3; i++) {
-        sum = sum + arr[i];
+    for (int i = 0; i < N; i++) {
+        arr[i] = i * 2;
     }
 
-    printf("Sum = %d\n", sum);
+    long sum = 0;
+    for (int i = 0; i < N; i++) {
+        sum += arr[i];
+    }
+
+    printf("Array sum = %ld\n", sum);
+    free(arr);
     return 0;
 }

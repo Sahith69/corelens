@@ -1,17 +1,31 @@
 #include <stdio.h>
+#include <stdlib.h>
 
-struct Node {
-    int data;
+#define N 6
+
+typedef struct Node {
+    int value;
     struct Node *next;
-};
+} Node;
 
 int main(void) {
-    struct Node pool[3];
+    /* Contiguous pool allocation keeps linked nodes adjacent in memory */
+    Node *pool = (Node *)malloc(N * sizeof(Node));
+    if (!pool) return 1;
 
-    pool[0].data = 10; pool[0].next = &pool[1];
-    pool[1].data = 20; pool[1].next = &pool[2];
-    pool[2].data = 30; pool[2].next = NULL;
+    for (int i = 0; i < N; i++) {
+        pool[i].value = i * 2;
+        pool[i].next = (i < N - 1) ? &pool[i + 1] : NULL;
+    }
 
-    printf("%d -> %d -> %d -> NULL\n", pool[0].data, pool[1].data, pool[2].data);
+    long sum = 0;
+    Node *curr = &pool[0];
+    while (curr != NULL) {
+        sum += curr->value;
+        curr = curr->next;
+    }
+
+    printf("Pool list sum = %ld\n", sum);
+    free(pool);
     return 0;
 }
