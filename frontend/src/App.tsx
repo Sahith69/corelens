@@ -26,21 +26,6 @@ const DEFAULT_CONFIG: CacheConfig = {
 const COMPARE_ID = '__compare_array_vs_list__';
 const CUSTOM_ID = '__custom_code__';
 
-const CUSTOM_STARTER_CODE = `#include <stdio.h>
-#include <stdlib.h>
-
-int main(void) {
-    int nums[4] = {10, 20, 30, 40};
-    int *p = (int *)malloc(3 * sizeof(int));
-    for (int i = 0; i < 3; i++) {
-        p[i] = nums[i] + 5;
-    }
-    printf("p[0]=%d p[1]=%d p[2]=%d\\n", p[0], p[1], p[2]);
-    free(p);
-    return 0;
-}
-`;
-
 export function App() {
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [modeId, setModeId] = useState<string>('array_traversal');
@@ -169,9 +154,10 @@ export function App() {
     setCurrentIndex(0);
     setPredictChoice(null);
     if (id === CUSTOM_ID) {
-      setCode(CUSTOM_STARTER_CODE);
+      setCode('');
+      setRunData(null);
+      setCompareListData(null);
       setCodeEditing(true);
-      runProgram(CUSTOM_STARTER_CODE, cacheConfig, false);
       return;
     }
     setCodeEditing(false);
@@ -219,18 +205,30 @@ export function App() {
 
           <select
             className="select-input"
-            value={modeId}
+            value={modeId === CUSTOM_ID ? '' : modeId}
             onChange={(e) => handleSelectMode(e.target.value)}
             aria-label="Select demo program"
           >
+            {modeId === CUSTOM_ID && (
+              <option value="" disabled>
+                Select demo...
+              </option>
+            )}
             {demos.map((d) => (
               <option key={d.id} value={d.id}>
                 {d.title}
               </option>
             ))}
             <option value={COMPARE_ID}>Array vs. Linked List (Side-by-Side)</option>
-            <option value={CUSTOM_ID}>Custom Code (Write Your Own C)</option>
           </select>
+
+          <button
+            className={`toolbar-btn ${modeId === CUSTOM_ID ? 'active' : 'subtle'}`}
+            onClick={() => handleSelectMode(CUSTOM_ID)}
+            title="Write your own custom C code"
+          >
+            Custom
+          </button>
 
           <button
             className="toolbar-btn subtle"
@@ -242,7 +240,7 @@ export function App() {
                 runProgram(code, cacheConfig, false);
               }
             }}
-            disabled={running}
+            disabled={running || !code.trim()}
             title="Compile and run C code"
           >
             <Zap size={14} /> {running ? 'Running...' : 'Run'}
