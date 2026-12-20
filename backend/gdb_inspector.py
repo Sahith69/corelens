@@ -180,13 +180,20 @@ def read_frame_state(f):
                     locals_out[sym.name] = {"kind": "ptr", "value": hex(ptr_val) if ptr_val else "NULL"}
                     if addr is not None:
                         stack_ranges.append({"name": sym.name, "kind": "scalar", "rel_rbp": addr - rbp_main, "size": t.sizeof})
-                    if sym.name == "root" and tgt.code == gdb.TYPE_CODE_STRUCT and f.name() == "main":
-                        nodes = read_bst(val)
-                        bst_info = {
-                            "root_addr": norm_heap(ptr_val) if ptr_val else None,
-                            "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
-                            "nodes": nodes,
-                        }
+                    if tgt.code == gdb.TYPE_CODE_STRUCT and f.name() == "main":
+                        fnames = [fld.name for fld in tgt.fields() if fld.name]
+                        has_bst_fields = (
+                            ("val" in fnames or "value" in fnames)
+                            and ("L" in fnames or "left" in fnames)
+                            and ("R" in fnames or "right" in fnames)
+                        )
+                        if has_bst_fields and bst_info is None:
+                            nodes = read_bst(val)
+                            bst_info = {
+                                "root_addr": norm_heap(ptr_val) if ptr_val else None,
+                                "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
+                                "nodes": nodes,
+                            }
                 else:
                     locals_out[sym.name] = {"kind": "scalar", "value": str(val)}
                     if addr is not None:
@@ -205,9 +212,14 @@ def read_frame_state(f):
                 val = sym.value(f)
                 t = val.type.strip_typedefs()
                 addr = int(val.address) if val.address is not None else None
-                if sym.name == "buckets" and t.code == gdb.TYPE_CODE_ARRAY:
-                    hash_info = {"buckets": read_hash_buckets(val)}
-                elif addr is not None and t.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_ARRAY, gdb.TYPE_CODE_FLT):
+                if t.code == gdb.TYPE_CODE_ARRAY:
+                    inner = t.target().strip_typedefs()
+                    if inner.code == gdb.TYPE_CODE_PTR and inner.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                        st_fields = [fld.name for fld in inner.target().strip_typedefs().fields() if fld.name]
+                        if "next" in st_fields and ("key" in st_fields or "val" in st_fields or "value" in st_fields):
+                            hash_info = {"buckets": read_hash_buckets(val)}
+                            continue
+                if addr is not None and t.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_ARRAY, gdb.TYPE_CODE_FLT):
                     if t.code == gdb.TYPE_CODE_ARRAY:
                         esize = t.target().sizeof
                         count = t.sizeof // esize if esize else 0
@@ -229,18 +241,20 @@ def read_frame_state(f):
                     anc_block = anc.block()
                     while anc_block and not anc_block.is_global:
                         for sym in anc_block:
-                            if sym.name == "root" and (sym.is_variable or sym.is_argument):
+                            if sym.is_variable or sym.is_argument:
                                 val = sym.value(anc)
                                 t = val.type.strip_typedefs()
                                 if t.code == gdb.TYPE_CODE_PTR and t.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
-                                    ptr_val = int(val)
-                                    addr = int(val.address) if val.address is not None else None
-                                    bst_info = {
-                                        "root_addr": norm_heap(ptr_val) if ptr_val else None,
-                                        "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
-                                        "nodes": read_bst(val),
-                                    }
-                                    break
+                                    fnames = [fld.name for fld in t.target().strip_typedefs().fields() if fld.name]
+                                    if ("val" in fnames or "value" in fnames) and ("L" in fnames or "left" in fnames) and ("R" in fnames or "right" in fnames):
+                                        ptr_val = int(val)
+                                        addr = int(val.address) if val.address is not None else None
+                                        bst_info = {
+                                            "root_addr": norm_heap(ptr_val) if ptr_val else None,
+                                            "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
+                                            "nodes": read_bst(val),
+                                        }
+                                        break
                         if bst_info is not None:
                             break
                         anc_block = anc_block.superblock

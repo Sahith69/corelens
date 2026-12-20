@@ -24,6 +24,22 @@ const DEFAULT_CONFIG: CacheConfig = {
 };
 
 const COMPARE_ID = '__compare_array_vs_list__';
+const CUSTOM_ID = '__custom_code__';
+
+const CUSTOM_STARTER_CODE = `#include <stdio.h>
+#include <stdlib.h>
+
+int main(void) {
+    int nums[4] = {10, 20, 30, 40};
+    int *p = (int *)malloc(3 * sizeof(int));
+    for (int i = 0; i < 3; i++) {
+        p[i] = nums[i] + 5;
+    }
+    printf("p[0]=%d p[1]=%d p[2]=%d\\n", p[0], p[1], p[2]);
+    free(p);
+    return 0;
+}
+`;
 
 export function App() {
   const [demos, setDemos] = useState<DemoItem[]>([]);
@@ -34,6 +50,7 @@ export function App() {
   const [cacheConfig] = useState<CacheConfig>(DEFAULT_CONFIG);
   const [showCacheOverlay, setShowCacheOverlay] = useState(false);
   const [showInspector, setShowInspector] = useState(false);
+  const [codeEditing, setCodeEditing] = useState(false);
 
   const [runData, setRunData] = useState<RunResponse | null>(null);
   const [compareListData, setCompareListData] = useState<RunResponse | null>(null);
@@ -110,12 +127,23 @@ export function App() {
   }, [runProgram]);
 
   const isCompare = modeId === COMPARE_ID && Boolean(compareListData);
-  const timelineA = runData?.timeline ?? [];
-  const timelineB = compareListData?.timeline ?? [];
-  const gdbSteps = runData?.gdb_steps ?? [];
-  const activeView = !isCompare && activeDemo?.view && activeDemo.view !== 'memory' && gdbSteps.length > 0
-    ? activeDemo.view
-    : 'memory';
+  const timelineA = useMemo(() => runData?.timeline ?? [], [runData]);
+  const timelineB = useMemo(() => compareListData?.timeline ?? [], [compareListData]);
+  const gdbSteps = useMemo(() => runData?.gdb_steps ?? [], [runData]);
+  const detectedView = useMemo<'memory' | 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table'>(() => {
+    if (isCompare) return 'memory';
+    if (activeDemo?.view && activeDemo.view !== 'memory' && gdbSteps.length > 0) {
+      return activeDemo.view;
+    }
+    // Auto-detect representation for Custom Code (or edited demos) from GDB trace
+    if (gdbSteps.some((s) => s.bst && s.bst.nodes && s.bst.nodes.length > 0)) return 'bst_tree';
+    if (gdbSteps.some((s) => s.hash_table && s.hash_table.buckets.length > 0)) return 'hash_table';
+    if (gdbSteps.some((s) => s.matrix_2d)) return 'matrix_2d';
+    const hasHeap = timelineA.some((e) => e.region === 'heap');
+    if (!hasHeap && gdbSteps.some((s) => s.frames && s.frames.length > 1)) return 'call_frames';
+    return 'memory';
+  }, [isCompare, activeDemo, gdbSteps, timelineA]);
+  const activeView = detectedView;
   const maxSteps =
     activeView !== 'memory'
       ? gdbSteps.length
@@ -140,6 +168,13 @@ export function App() {
     setIsPlaying(false);
     setCurrentIndex(0);
     setPredictChoice(null);
+    if (id === CUSTOM_ID) {
+      setCode(CUSTOM_STARTER_CODE);
+      setCodeEditing(true);
+      runProgram(CUSTOM_STARTER_CODE, cacheConfig, false);
+      return;
+    }
+    setCodeEditing(false);
     if (id === COMPARE_ID && arrayDemo && listDemo) {
       setCode(codeTab === 'array' ? arrayDemo.code : listDemo.code);
       runProgram(arrayDemo.code, cacheConfig, true, listDemo.code);
@@ -194,11 +229,13 @@ export function App() {
               </option>
             ))}
             <option value={COMPARE_ID}>Array vs. Linked List (Side-by-Side)</option>
+            <option value={CUSTOM_ID}>Custom Code (Write Your Own C)</option>
           </select>
 
           <button
             className="toolbar-btn subtle"
             onClick={() => {
+              setCodeEditing(false);
               if (modeId === COMPARE_ID && arrayDemo && listDemo) {
                 runProgram(arrayDemo.code, cacheConfig, true, listDemo.code);
               } else {
@@ -299,6 +336,8 @@ export function App() {
             activeLine={activeLine}
             locals={activeLocals}
             isPlaying={isPlaying}
+            editing={codeEditing}
+            onToggleEditing={setCodeEditing}
           />
         </section>
 

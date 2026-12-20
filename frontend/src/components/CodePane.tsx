@@ -7,10 +7,25 @@ interface Props {
   activeLine: number | null | undefined;
   locals?: Record<string, string>;
   isPlaying: boolean;
+  editing?: boolean;
+  onToggleEditing?: (next: boolean) => void;
 }
 
-export const CodePane: React.FC<Props> = ({ code, onChange, activeLine, locals, isPlaying }) => {
-  const [editing, setEditing] = useState(false);
+export const CodePane: React.FC<Props> = ({
+  code,
+  onChange,
+  activeLine,
+  locals,
+  isPlaying,
+  editing: controlledEditing,
+  onToggleEditing,
+}) => {
+  const [internalEditing, setInternalEditing] = useState(false);
+  const editing = controlledEditing !== undefined ? controlledEditing : internalEditing;
+  const setEditing = (val: boolean) => {
+    if (onToggleEditing) onToggleEditing(val);
+    else setInternalEditing(val);
+  };
   const linesContainerRef = useRef<HTMLDivElement | null>(null);
   const activeLineRef = useRef<HTMLDivElement | null>(null);
 
@@ -45,7 +60,7 @@ export const CodePane: React.FC<Props> = ({ code, onChange, activeLine, locals, 
         <button
           type="button"
           className="mode-toggle-btn"
-          onClick={() => setEditing((v) => !v)}
+          onClick={() => setEditing(!editing)}
           title={editing ? 'Switch to trace-highlight view' : 'Edit C source code'}
         >
           {editing ? (
