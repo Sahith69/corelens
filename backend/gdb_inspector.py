@@ -83,6 +83,35 @@ def read_bst(root_val, seen_addrs=None, out_nodes=None, is_struct_val=False):
         pass
     return out_nodes
 
+def read_linked_list(head_val, curr_addr=None):
+    nodes = []
+    seen = set()
+    curr = head_val
+    try:
+        while int(curr) != 0 and int(curr) not in seen and len(nodes) < 12:
+            c_addr = int(curr)
+            seen.add(c_addr)
+            deref = curr.dereference()
+            fnames = [fld.name for fld in deref.type.strip_typedefs().fields() if fld.name]
+            d_key = "data" if "data" in fnames else ("val" if "val" in fnames else ("value" if "value" in fnames else None))
+            if not (d_key and "next" in fnames):
+                break
+            nxt = deref["next"]
+            nxt_addr = int(nxt)
+            nodes.append({
+                "addr": norm_addr(c_addr),
+                "data": int(deref[d_key]),
+                "next": norm_addr(nxt_addr) if nxt_addr else None,
+                "is_curr": (curr_addr == c_addr),
+            })
+            if nxt_addr == 0:
+                break
+            curr = nxt
+    except Exception:
+        pass
+    return nodes
+
+
 def read_hash_buckets(arr_val):
     buckets = []
     try:
@@ -124,6 +153,7 @@ def read_hash_buckets(arr_val):
         pass
     return buckets
 
+
 def read_frame_state(f):
     locals_out = {}
     stack_ranges = []
@@ -131,6 +161,9 @@ def read_frame_state(f):
     matrix_2d = None
     bst_info = None
     hash_info = None
+    linked_list_info = None
+    ll_curr_val = None
+    ll_head_candidates = []
 
     block = f.block()
     seen = set()
@@ -156,6 +189,29 @@ def read_frame_state(f):
                         st_fields = [fld.name for fld in inner.target().strip_typedefs().fields() if fld.name]
                         if "next" in st_fields and ("key" in st_fields or "val" in st_fields or "value" in st_fields):
                             hash_info = {"buckets": read_hash_buckets(val)}
+                    if inner.code == gdb.TYPE_CODE_STRUCT:
+                        st_fields = [fld.name for fld in inner.fields() if fld.name]
+                        if "next" in st_fields and ("data" in st_fields or "val" in st_fields or "value" in st_fields):
+                            esize = inner.sizeof
+                            count = t.sizeof // esize if esize else 0
+                            d_key = "data" if "data" in st_fields else ("val" if "val" in st_fields else "value")
+                            pool_nodes = []
+                            for i in range(min(count, 12)):
+                                try:
+                                    el = val[i]
+                                    el_addr = int(el.address)
+                                    nxt_addr = int(el["next"])
+                                    pool_nodes.append({
+                                        "label": f"{sym.name}[{i}]",
+                                        "addr": norm_addr(el_addr),
+                                        "data": int(el[d_key]),
+                                        "next": norm_addr(nxt_addr) if nxt_addr else None,
+                                        "is_curr": False,
+                                    })
+                                except Exception:
+                                    pass
+                            if pool_nodes:
+                                linked_list_info = {"curr_addr": None, "nodes": pool_nodes}
                     if inner.code == gdb.TYPE_CODE_ARRAY:
                         # 2D array!
                         rows = t.sizeof // t.target().sizeof
@@ -216,15 +272,23 @@ def read_frame_state(f):
                                 "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
                                 "nodes": nodes,
                             }
-                elif t.code == gdb.TYPE_CODE_STRUCT and sym.name == "root" and f.name() == "main":
+                        elif "next" in fnames and ("data" in fnames or "val" in fnames or "value" in fnames):
+                            if sym.name == "curr":
+                                ll_curr_val = ptr_val
+                            elif ptr_val:
+                                ll_head_candidates.append((sym.name, val))
+                elif t.code == gdb.TYPE_CODE_STRUCT and f.name() == "main":
                     fnames = [fld.name for fld in t.fields() if fld.name]
-                    if ("val" in fnames or "value" in fnames) and ("L" in fnames or "left" in fnames) and ("R" in fnames or "right" in fnames):
+                    if sym.name == "root" and ("val" in fnames or "value" in fnames) and ("L" in fnames or "left" in fnames) and ("R" in fnames or "right" in fnames):
                         s_addr = norm_addr(addr) if addr else "0x7f0c18"
                         bst_info = {
                             "root_addr": s_addr,
                             "stack_addr": s_addr,
                             "nodes": read_bst(val, None, None, True),
                         }
+                    elif "next" in fnames and ("data" in fnames or "val" in fnames or "value" in fnames):
+                        if addr is not None:
+                            ll_head_candidates.append((sym.name, val.address))
                 else:
                     locals_out[sym.name] = {"kind": "scalar", "value": str(val)}
                     if addr is not None:
@@ -294,7 +358,20 @@ def read_frame_state(f):
         except Exception:
             pass
 
-    return locals_out, stack_ranges, globals_ranges, matrix_2d, bst_info, hash_info
+    if linked_list_info is None and hash_info is None and bst_info is None and ll_head_candidates:
+        # Pick the longest chain among candidate head nodes (e.g. n1 -> n2 -> n3)
+        best_nodes = []
+        for _, ptr_v in ll_head_candidates:
+            cand = read_linked_list(ptr_v, ll_curr_val)
+            if len(cand) > len(best_nodes):
+                best_nodes = cand
+        if best_nodes:
+            linked_list_info = {
+                "curr_addr": norm_addr(ll_curr_val) if ll_curr_val else None,
+                "nodes": best_nodes,
+            }
+
+    return locals_out, stack_ranges, globals_ranges, matrix_2d, bst_info, hash_info, linked_list_info
 
 def read_call_stack():
     frames = []
@@ -346,10 +423,10 @@ for _ in range(450):
             if not sal_after or not sal_after.symtab or "program.c" not in sal_after.symtab.filename:
                 gdb.execute("finish", to_string=True)
                 f_after = gdb.selected_frame()
-            locs, srngs, grngs, m2d, bst, hsh = read_frame_state(f_after)
+            locs, srngs, grngs, m2d, bst, hsh, llist = read_frame_state(f_after)
             cstack = read_call_stack()
         except Exception:
-            locs, srngs, grngs, m2d, bst, hsh, cstack = {}, [], [], None, None, None, []
+            locs, srngs, grngs, m2d, bst, hsh, llist, cstack = {}, [], [], None, None, None, None, []
 
         for r in srngs:
             all_stack_ranges[r["name"]] = r
@@ -367,6 +444,7 @@ for _ in range(450):
             "matrix_2d": m2d,
             "bst": bst,
             "hash_table": hsh,
+            "linked_list": llist,
         })
     except gdb.error:
         break

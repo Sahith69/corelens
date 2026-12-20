@@ -97,6 +97,19 @@ export interface HashBucketInfo {
   chain: HashNodeInfo[];
 }
 
+export interface LinkedListNodeInfo {
+  label?: string;
+  addr: string;
+  data: number;
+  next: string | null;
+  is_curr: boolean;
+}
+
+export interface LinkedListInfo {
+  curr_addr: string | null;
+  nodes: LinkedListNodeInfo[];
+}
+
 export interface GdbStep {
   line: number | null;
   locals: Record<string, { kind: string; value?: string; values?: string[]; count?: number }>;
@@ -104,6 +117,7 @@ export interface GdbStep {
   matrix_2d: Matrix2DInfo | null;
   bst: BstInfo | null;
   hash_table: { buckets: HashBucketInfo[] } | null;
+  linked_list: LinkedListInfo | null;
 }
 
 export interface RunResponse {

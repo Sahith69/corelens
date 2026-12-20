@@ -115,7 +115,9 @@ export function App() {
   const timelineA = useMemo(() => runData?.timeline ?? [], [runData]);
   const timelineB = useMemo(() => compareListData?.timeline ?? [], [compareListData]);
   const gdbSteps = useMemo(() => runData?.gdb_steps ?? [], [runData]);
-  const detectedView = useMemo<'memory' | 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table'>(() => {
+  const detectedView = useMemo<
+    'memory' | 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table' | 'linked_list'
+  >(() => {
     if (isCompare) return 'memory';
     if (activeDemo?.view && activeDemo.view !== 'memory' && gdbSteps.length > 0) {
       return activeDemo.view;
@@ -123,6 +125,7 @@ export function App() {
     // Auto-detect representation for Custom Code (or edited demos) from GDB trace
     if (gdbSteps.some((s) => s.bst && s.bst.nodes && s.bst.nodes.length > 0)) return 'bst_tree';
     if (gdbSteps.some((s) => s.hash_table && s.hash_table.buckets.length > 0)) return 'hash_table';
+    if (gdbSteps.some((s) => s.linked_list && s.linked_list.nodes.length > 0)) return 'linked_list';
     if (gdbSteps.some((s) => s.matrix_2d)) return 'matrix_2d';
     const hasHeap = timelineA.some((e) => e.region === 'heap');
     if (!hasHeap && gdbSteps.some((s) => s.frames && s.frames.length > 1)) return 'call_frames';

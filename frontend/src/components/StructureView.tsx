@@ -2,7 +2,7 @@ import React from 'react';
 import type { BstNodeInfo, GdbStep } from '../types';
 
 interface Props {
-  viewType: 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table';
+  viewType: 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table' | 'linked_list';
   step: GdbStep | null;
 }
 
@@ -220,6 +220,57 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
             <div className="bst-tree-layout">{renderSubtree(rootNode)}</div>
           )}
         </div>
+      </div>
+    );
+  }
+
+  if (viewType === 'linked_list') {
+    const ll = step.linked_list;
+    const nodes = ll?.nodes ?? [];
+    return (
+      <div className="mem-card">
+        <div className="mem-card-header">
+          <div className="mem-card-title">
+            <strong>LINKED LIST · Nodes & Pointers</strong>
+          </div>
+          {ll?.curr_addr !== undefined && ll?.curr_addr !== null && (
+            <span className="cache-meta-pill">curr = {ll.curr_addr}</span>
+          )}
+        </div>
+        {nodes.length === 0 ? (
+          <div className="mem-card-empty">Step through the program to build the linked list.</div>
+        ) : (
+          <div className="hash-chain" style={{ padding: '12px 4px', overflowX: 'auto' }}>
+            {nodes.map((node, idx) => (
+              <React.Fragment key={`${node.addr}-${idx}`}>
+                {idx > 0 && <span className="chain-arrow">──▶</span>}
+                <div className="hash-node-wrap">
+                  <div className="mem-slot-addr">{node.addr}</div>
+                  <div
+                    className={`hash-node-card ${node.is_curr ? 'active-ll-node' : ''}`}
+                    style={
+                      node.is_curr
+                        ? { borderColor: '#16a34a', background: '#f0fdf4', boxShadow: '0 0 0 2px #bbf7d0' }
+                        : undefined
+                    }
+                  >
+                    {node.label && (
+                      <div style={{ fontSize: '0.7rem', color: '#64748b', fontWeight: 700 }}>{node.label}</div>
+                    )}
+                    <div>
+                      <strong>data:</strong> {node.data}
+                    </div>
+                    <div>
+                      <strong>next:</strong> {node.next ?? 'NULL'}
+                    </div>
+                  </div>
+                </div>
+              </React.Fragment>
+            ))}
+            <span className="chain-arrow">──▶</span>
+            <div className="bst-null">NULL</div>
+          </div>
+        )}
       </div>
     );
   }
