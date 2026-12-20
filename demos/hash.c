@@ -1,33 +1,18 @@
 #include <stdio.h>
-#include <stdlib.h>
-
-#define SIZE 3
 
 struct Node {
-    char *key;
-    int value;
+    int key;
     struct Node *next;
 };
 
-struct Node *buckets[SIZE];
-
-int hash(const char *key) {
-    return ((unsigned char)key[0] + (unsigned char)key[1] + 2) % SIZE;
-}
-
-void insert(char *key, int val) {
-    int idx = hash(key);
-    struct Node *new_node = (struct Node *)malloc(sizeof(struct Node));
-    new_node->key = key;
-    new_node->value = val;
-    new_node->next = buckets[idx];
-    buckets[idx] = new_node;
-}
-
 int main(void) {
-    insert("cat", 101);
-    insert("dog", 102);
-    insert("ant", 103);
-    printf("Inserted cat(101), dog(102), ant(103)\n");
+    struct Node *table[3] = {NULL, NULL, NULL};
+
+    struct Node a = {10, NULL};
+    struct Node b = {13, &a}; // same bucket as 10
+
+    table[1] = &b; // 13 -> 10
+
+    printf("Bucket 1: %d -> %d\n", table[1]->key, table[1]->next->key);
     return 0;
 }

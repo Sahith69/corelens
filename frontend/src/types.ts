@@ -86,7 +86,7 @@ export interface BstInfo {
 export interface HashNodeInfo {
   addr: string;
   key: string;
-  val: number;
+  val: number | null;
   next: string | null;
 }
 

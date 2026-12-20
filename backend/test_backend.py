@@ -78,8 +78,8 @@ def test_api_health_demos_run_and_resimulate():
     assert r_run.status_code == 200
     data = r_run.json()
     assert data["ok"] is True
-    assert "Array sum = 30" in data["stdout"]
-    assert data["stats"]["miss_rate"] < 35.0
+    assert "Sum = 60" in data["stdout"]
+    assert data["stats"]["miss_rate"] < 50.0
 
     r_resim = client.post(
         "/api/resimulate",

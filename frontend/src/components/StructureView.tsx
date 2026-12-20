@@ -254,7 +254,7 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
                         <div className="mem-slot-addr">{node.addr}</div>
                         <div className="hash-node-card">
                           <div>key: {node.key}</div>
-                          <div>val: {node.val}</div>
+                          {node.val !== null && node.val !== undefined && <div>val: {node.val}</div>}
                           <div>next: {node.next ?? 'NULL'}</div>
                         </div>
                       </div>

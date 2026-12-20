@@ -1,14 +1,11 @@
 #include <stdio.h>
 
 int main(void) {
-    int mat[2][3] = {0};
+    int grid[2][2] = {
+        {1, 2},
+        {3, 4}
+    };
 
-    for (int r = 0; r < 2; r++) {
-        for (int c = 0; c < 3; c++) {
-            mat[r][c] = r * 3 + c + 1;
-            printf("%d ", mat[r][c]);
-        }
-    }
-    printf("\n");
+    printf("%d %d %d %d\n", grid[0][0], grid[0][1], grid[1][0], grid[1][1]);
     return 0;
 }

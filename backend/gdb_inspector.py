@@ -28,24 +28,37 @@ def norm_stack(raw_addr):
     off = raw_addr & 0xFFF
     return f"0x7f{off:04x}"
 
+def norm_addr(raw_addr):
+    if not raw_addr:
+        return None
+    if raw_addr >= 0x700000000000 or abs(raw_addr - rbp_main) < 0x100000:
+        return norm_stack(raw_addr)
+    return norm_heap(raw_addr)
+
 def read_c_string(val):
     try:
-        s = val.string()
-        return s
+        t = val.type.strip_typedefs()
+        if t.code == gdb.TYPE_CODE_INT:
+            return str(int(val))
+        return val.string()
     except Exception:
         return str(val)
 
-def read_bst(root_val, seen_addrs=None, out_nodes=None):
+def read_bst(root_val, seen_addrs=None, out_nodes=None, is_struct_val=False):
     if seen_addrs is None:
         seen_addrs = set()
     if out_nodes is None:
         out_nodes = []
     try:
-        addr = int(root_val)
+        if is_struct_val:
+            addr = int(root_val.address) if root_val.address is not None else 0
+            deref = root_val
+        else:
+            addr = int(root_val)
+            deref = root_val.dereference()
         if addr == 0 or addr in seen_addrs or len(out_nodes) > 31:
             return out_nodes
         seen_addrs.add(addr)
-        deref = root_val.dereference()
         fnames = [fld.name for fld in deref.type.strip_typedefs().fields() if fld.name]
         v_key = "val" if "val" in fnames else ("value" if "value" in fnames else None)
         l_key = "L" if "L" in fnames else ("left" if "left" in fnames else None)
@@ -57,15 +70,15 @@ def read_bst(root_val, seen_addrs=None, out_nodes=None):
         l_addr = int(l_val)
         r_addr = int(r_val)
         out_nodes.append({
-            "addr": norm_heap(addr),
+            "addr": norm_addr(addr),
             "val": int(deref[v_key]),
-            "L": norm_heap(l_addr) if l_addr else None,
-            "R": norm_heap(r_addr) if r_addr else None,
+            "L": norm_addr(l_addr) if l_addr else None,
+            "R": norm_addr(r_addr) if r_addr else None,
         })
         if l_addr:
-            read_bst(l_val, seen_addrs, out_nodes)
+            read_bst(l_val, seen_addrs, out_nodes, False)
         if r_addr:
-            read_bst(r_val, seen_addrs, out_nodes)
+            read_bst(r_val, seen_addrs, out_nodes, False)
     except Exception:
         pass
     return out_nodes
@@ -76,6 +89,7 @@ def read_hash_buckets(arr_val):
         t = arr_val.type.strip_typedefs()
         esize = t.target().sizeof
         count = t.sizeof // esize if esize else 0
+        arr_base = int(arr_val.address) if arr_val.address is not None else 0
         for i in range(min(count, 16)):
             head = arr_val[i]
             head_addr = int(head)
@@ -88,22 +102,22 @@ def read_hash_buckets(arr_val):
                 deref = curr.dereference()
                 fnames = [fld.name for fld in deref.type.strip_typedefs().fields() if fld.name]
                 k_str = read_c_string(deref["key"]) if "key" in fnames else "?"
-                v_num = int(deref["value"]) if "value" in fnames else (int(deref["val"]) if "val" in fnames else 0)
+                v_num = int(deref["value"]) if "value" in fnames else (int(deref["val"]) if "val" in fnames else None)
                 nxt = deref["next"] if "next" in fnames else None
                 nxt_addr = int(nxt) if nxt is not None else 0
                 chain.append({
-                    "addr": norm_heap(c_addr),
+                    "addr": norm_addr(c_addr),
                     "key": k_str,
                     "val": v_num,
-                    "next": norm_heap(nxt_addr) if nxt_addr else None,
+                    "next": norm_addr(nxt_addr) if nxt_addr else None,
                 })
                 if nxt_addr == 0:
                     break
                 curr = nxt
             buckets.append({
                 "idx": i,
-                "addr": f"0x5{(i * 8):04x}",
-                "head": norm_heap(head_addr) if head_addr else None,
+                "addr": norm_addr(arr_base + i * esize) if arr_base else f"0x5{(i * 8):04x}",
+                "head": norm_addr(head_addr) if head_addr else None,
                 "chain": chain,
             })
     except Exception:
@@ -138,6 +152,10 @@ def read_frame_state(f):
 
                 if t.code == gdb.TYPE_CODE_ARRAY:
                     inner = t.target().strip_typedefs()
+                    if inner.code == gdb.TYPE_CODE_PTR and inner.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                        st_fields = [fld.name for fld in inner.target().strip_typedefs().fields() if fld.name]
+                        if "next" in st_fields and ("key" in st_fields or "val" in st_fields or "value" in st_fields):
+                            hash_info = {"buckets": read_hash_buckets(val)}
                     if inner.code == gdb.TYPE_CODE_ARRAY:
                         # 2D array!
                         rows = t.sizeof // t.target().sizeof
@@ -198,6 +216,15 @@ def read_frame_state(f):
                                 "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
                                 "nodes": nodes,
                             }
+                elif t.code == gdb.TYPE_CODE_STRUCT and sym.name == "root" and f.name() == "main":
+                    fnames = [fld.name for fld in t.fields() if fld.name]
+                    if ("val" in fnames or "value" in fnames) and ("L" in fnames or "left" in fnames) and ("R" in fnames or "right" in fnames):
+                        s_addr = norm_addr(addr) if addr else "0x7f0c18"
+                        bst_info = {
+                            "root_addr": s_addr,
+                            "stack_addr": s_addr,
+                            "nodes": read_bst(val, None, None, True),
+                        }
                 else:
                     locals_out[sym.name] = {"kind": "scalar", "value": str(val)}
                     if addr is not None:
