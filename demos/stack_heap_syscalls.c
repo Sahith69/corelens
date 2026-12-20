@@ -5,10 +5,10 @@ int global_counter = 10;
 
 int main(void) {
     int stack_val = 42;
-    int *heap_buf = (int *)malloc(16 * sizeof(int));
+    int *heap_buf = (int *)malloc(6 * sizeof(int));
     if (!heap_buf) return 1;
 
-    for (int i = 0; i < 16; i++) {
+    for (int i = 0; i < 6; i++) {
         heap_buf[i] = stack_val + global_counter + i;
     }
 

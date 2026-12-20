@@ -200,9 +200,9 @@ def parse_lackey_output(
             continue
         filtered.append(ev)
 
-    # For linked list, jump to traversal phase if setup has many swaps
+    # For linked list, jump to traversal phase so pointer-chasing is the focus
     trav_start_idx = next((i for i, ev in enumerate(filtered) if "curr->" in ev["expr"]), 0)
-    if trav_start_idx > 200:
+    if trav_start_idx > 0:
         filtered = filtered[trav_start_idx:]
 
     # Map raw heap addresses to their normalized offsets so pointer variables show matching offsets

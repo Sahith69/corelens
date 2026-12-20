@@ -164,21 +164,48 @@ export const MemoryCards: React.FC<Props> = ({
         const s = srcEl.getBoundingClientRect();
         const d = dstEl.getBoundingClientRect();
 
+        // Start cleanly from inside the pointer address box
         const x1 = s.left + s.width / 2 - cRect.left;
-        const y1 = s.top - cRect.top;
-        const x2 = d.left + d.width / 2 - cRect.left;
-        const y2 = d.bottom - cRect.top + 22;
+        const y1 = s.top + s.height * 0.28 - cRect.top;
 
-        const midY = (y1 + y2) / 2;
+        // Point directly at the exact border of the target data box
+        const sameRow = Math.abs(s.top - d.top) < 28;
+        let x2 = d.left + d.width / 2 - cRect.left;
+        let y2: number;
+        let cx1 = x1;
+        let cy1: number;
+        let cx2 = x2;
+        let cy2: number;
+
+        if (sameRow) {
+          x2 = d.left > s.left ? d.left - cRect.left : d.right - cRect.left;
+          y2 = d.top + d.height / 2 - cRect.top;
+          const arcLift = 34;
+          cy1 = y1 - arcLift;
+          cy2 = y2 - arcLift;
+        } else if (s.top > d.bottom) {
+          // Source is below target (e.g. Stack -> Heap): end on target's bottom border
+          y2 = d.bottom - cRect.top;
+          const midY = (y1 + y2) / 2;
+          cy1 = midY;
+          cy2 = midY;
+        } else {
+          // Source is above target: end on target's top border
+          y2 = d.top - cRect.top;
+          const midY = (y1 + y2) / 2;
+          cy1 = midY;
+          cy2 = midY;
+        }
+
         computed.push({
           x1,
           y1,
           x2,
           y2,
-          cx1: x1,
-          cy1: midY,
-          cx2: x2,
-          cy2: midY,
+          cx1,
+          cy1,
+          cx2,
+          cy2,
           label: box.name,
         });
       }
@@ -314,22 +341,24 @@ export const MemoryCards: React.FC<Props> = ({
               id="ptr-arrowhead"
               markerWidth="8"
               markerHeight="8"
-              refX="6"
+              refX="7"
               refY="4"
               orient="auto"
             >
-              <path d="M0,1 L7,4 L0,7 Z" fill="#94a3b8" />
+              <path d="M0,1 L7,4 L0,7 Z" fill="#2563eb" />
             </marker>
           </defs>
           {arrows.map((a, idx) => (
-            <path
-              key={idx}
-              d={`M ${a.x1} ${a.y1} C ${a.cx1} ${a.cy1}, ${a.cx2} ${a.cy2}, ${a.x2} ${a.y2}`}
-              fill="none"
-              stroke="#94a3b8"
-              strokeWidth="1.75"
-              markerEnd="url(#ptr-arrowhead)"
-            />
+            <g key={idx}>
+              <circle cx={a.x1} cy={a.y1} r="3.5" fill="#2563eb" />
+              <path
+                d={`M ${a.x1} ${a.y1} C ${a.cx1} ${a.cy1}, ${a.cx2} ${a.cy2}, ${a.x2} ${a.y2}`}
+                fill="none"
+                stroke="#2563eb"
+                strokeWidth="1.75"
+                markerEnd="url(#ptr-arrowhead)"
+              />
+            </g>
           ))}
         </svg>
       )}

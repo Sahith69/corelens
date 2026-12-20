@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define N 128
+#define N 6
 
 typedef struct Node {
     int value;
