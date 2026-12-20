@@ -154,15 +154,21 @@ def parse_lackey_output(
 
     gdb_steps = gdb_info.get("steps", []) if gdb_info else []
     gdb_cursor = 0
+    prev_gdb_line: int | None = None
 
     def get_gdb_state_for_line(line_num: int) -> dict[str, Any] | None:
-        nonlocal gdb_cursor
+        nonlocal gdb_cursor, prev_gdb_line
         if not gdb_steps:
             return None
-        for idx in range(gdb_cursor, min(gdb_cursor + 12, len(gdb_steps))):
+        # When moving to a new source line, advance past the previous step so loop iterations progress
+        start_idx = gdb_cursor + 1 if (prev_gdb_line is not None and line_num != prev_gdb_line) else gdb_cursor
+        for idx in range(start_idx, len(gdb_steps)):
             if gdb_steps[idx].get("line") == line_num:
                 gdb_cursor = idx
+                prev_gdb_line = line_num
                 return gdb_steps[idx]
+        # Fallback: stay at current cursor if line not found ahead
+        prev_gdb_line = line_num
         return gdb_steps[min(gdb_cursor, len(gdb_steps) - 1)]
 
     # Keep only accesses that belong to the program's own variables (plus heap accesses when malloc is used)

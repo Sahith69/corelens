@@ -128,6 +128,10 @@ def read_frame_state(f):
                 continue
             seen.add(sym.name)
             try:
+                cur_sal = f.find_sal()
+                if cur_sal and sym.line and sym.line > cur_sal.line:
+                    # Variable hasn't been declared yet at this point in the function
+                    continue
                 val = sym.value(f)
                 t = val.type.strip_typedefs()
                 addr = int(val.address) if val.address is not None else None
