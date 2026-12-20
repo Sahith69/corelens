@@ -55,6 +55,57 @@ export interface TraceStats {
   };
 }
 
+export interface CallFrameInfo {
+  name: string;
+  args: string;
+  addr: string;
+  line: number;
+}
+
+export interface Matrix2DInfo {
+  name: string;
+  rows: number;
+  cols: number;
+  values: string[][];
+  base_addr: string;
+}
+
+export interface BstNodeInfo {
+  addr: string;
+  val: number;
+  L: string | null;
+  R: string | null;
+}
+
+export interface BstInfo {
+  root_addr: string | null;
+  stack_addr: string;
+  nodes: BstNodeInfo[];
+}
+
+export interface HashNodeInfo {
+  addr: string;
+  key: string;
+  val: number;
+  next: string | null;
+}
+
+export interface HashBucketInfo {
+  idx: number;
+  addr: string;
+  head: string | null;
+  chain: HashNodeInfo[];
+}
+
+export interface GdbStep {
+  line: number | null;
+  locals: Record<string, { kind: string; value?: string; values?: string[]; count?: number }>;
+  frames: CallFrameInfo[];
+  matrix_2d: Matrix2DInfo | null;
+  bst: BstInfo | null;
+  hash_table: { buckets: HashBucketInfo[] } | null;
+}
+
 export interface RunResponse {
   ok: boolean;
   run_id?: string;
@@ -68,6 +119,7 @@ export interface RunResponse {
   perf?: Record<string, number> | null;
   stats?: TraceStats;
   timeline?: MemOrCacheEvent[];
+  gdb_steps?: GdbStep[];
   stage?: string;
   error?: string;
 }
@@ -83,6 +135,7 @@ export interface DemoItem {
   id: string;
   title: string;
   file: string;
+  view?: 'memory' | 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table';
   description: string;
   code: string;
   quiz: DemoQuiz;

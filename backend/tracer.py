@@ -296,6 +296,11 @@ def compile_and_trace(code: str, max_events: int = 1500) -> dict[str, Any]:
         else:
             warnings.append("perf not installed; real HW counter validation disabled.")
 
+        # 5. GDB inspection (call frames, 2D arrays, BST, hash table, runtime values)
+        gdb_info = inspect_with_gdb(bin_path, tmp)
+        gdb_steps = gdb_info.get("steps", []) if gdb_info else []
+
+        # 6. Memory trace via Valgrind Lackey (or fallback if valgrind missing)
         mem_events: list[dict[str, Any]] = []
         tracer_mode = "lackey"
         if tools.valgrind:
@@ -315,7 +320,6 @@ def compile_and_trace(code: str, max_events: int = 1500) -> dict[str, Any]:
                         instr_addrs.append(int(m.group(2), 16))
                 addr_to_line = _resolve_addr_to_line(bin_path, instr_addrs, "program.c")
                 globals_ranges = _get_globals_ranges(bin_path)
-                gdb_info = inspect_with_gdb(bin_path, tmp)
                 mem_events = parse_lackey_output(
                     vg_lines,
                     addr_to_line,
@@ -348,4 +352,5 @@ def compile_and_trace(code: str, max_events: int = 1500) -> dict[str, Any]:
             "real_time_ms": real_time_ms,
             "perf": perf_stats,
             "raw_events": raw_events,
+            "gdb_steps": gdb_steps,
         }

@@ -1,0 +1,252 @@
+import React from 'react';
+import type { BstNodeInfo, GdbStep } from '../types';
+
+interface Props {
+  viewType: 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table';
+  step: GdbStep | null;
+}
+
+export const StructureView: React.FC<Props> = ({ viewType, step }) => {
+  if (!step) {
+    return (
+      <div className="mem-card">
+        <div className="mem-card-empty">Press Run or Step to inspect execution.</div>
+      </div>
+    );
+  }
+
+  if (viewType === 'call_frames') {
+    const frames = step.frames ?? [];
+    return (
+      <div className="mem-card">
+        <div className="mem-card-header">
+          <div className="mem-card-title">
+            <strong>STACK · Call Frames</strong>
+          </div>
+        </div>
+        <div className="frames-layout">
+          <div className="stack-grows-axis">
+            <span>Stack grows down</span>
+            <span className="axis-arrow">↓</span>
+          </div>
+          <div className="frames-list">
+            {frames.map((fr, idx) => {
+              const isLeafReturn = idx === frames.length - 1 && fr.args.includes('n=1');
+              return (
+                <div key={`${fr.name}-${fr.addr}-${idx}`} className="call-frame-card">
+                  <div className="call-frame-head">
+                    <strong>
+                      {fr.name}({fr.args})
+                    </strong>
+                    <span className="call-frame-addr">{fr.addr}</span>
+                  </div>
+                  <div className="call-frame-body">
+                    {fr.args ? <code>{fr.args.replace('=', ' = ')}</code> : <code>main frame</code>}
+                    {isLeafReturn && <span className="returns-pill">returns 1</span>}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (viewType === 'matrix_2d') {
+    const mat = step.matrix_2d;
+    if (!mat) {
+      return (
+        <div className="mem-card">
+          <div className="mem-card-empty">Step to `int mat[2][3]` to see the 2D layout.</div>
+        </div>
+      );
+    }
+    const baseInt = parseInt(mat.base_addr, 16) || 0x7f0c00;
+    const fmtAddr = (idx: number) => `0x${(baseInt + idx * 4).toString(16)}`;
+
+    return (
+      <div className="memory-cards-stage">
+        <div className="mem-card">
+          <div className="mem-card-header">
+            <div className="mem-card-title">
+              <strong>Logical Grid</strong>
+            </div>
+          </div>
+          <div className="logical-grid-wrap">
+            <div className="logical-grid-row head">
+              <div className="logical-row-lbl" />
+              {Array.from({ length: mat.cols }, (_, c) => (
+                <div key={c} className="logical-col-hdr">
+                  Col {c}
+                </div>
+              ))}
+            </div>
+            {mat.values.map((rowVals, rIdx) => (
+              <div key={rIdx} className="logical-grid-row">
+                <div className="logical-row-lbl">Row {rIdx}</div>
+                <div className={`logical-row-cells ${rIdx === 0 ? 'row-green' : 'row-blue'}`}>
+                  {rowVals.map((val, cIdx) => (
+                    <div key={cIdx} className="logical-cell">
+                      {val}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="mem-card">
+          <div className="mem-card-header">
+            <div className="mem-card-title">
+              <strong>Actual Memory · STACK</strong>
+            </div>
+          </div>
+          <div className="flat-matrix-wrap">
+            {mat.values.map((rowVals, rIdx) => (
+              <div key={rIdx} className="flat-matrix-group">
+                <div className="flat-row-bracket">Row {rIdx}</div>
+                <div className="mem-boxes-strip">
+                  {rowVals.map((val, cIdx) => {
+                    const flatIdx = rIdx * mat.cols + cIdx;
+                    return (
+                      <div key={cIdx} className="mem-slot contiguous">
+                        <div className="mem-slot-addr">{fmtAddr(flatIdx)}</div>
+                        <div className={`mem-slot-box ${rIdx === 0 ? 'stack' : 'heap'}`}>{val}</div>
+                        <div className="mem-slot-name">
+                          {mat.name}[{rIdx}][{cIdx}]
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (viewType === 'bst_tree') {
+    const bst = step.bst;
+    const nodeByAddr = new Map<string, BstNodeInfo>();
+    for (const n of bst?.nodes ?? []) {
+      nodeByAddr.set(n.addr, n);
+    }
+    const rootNode = bst?.root_addr ? nodeByAddr.get(bst.root_addr) ?? null : null;
+    const leftChild = rootNode?.L ? nodeByAddr.get(rootNode.L) ?? null : null;
+    const rightChild = rootNode?.R ? nodeByAddr.get(rootNode.R) ?? null : null;
+
+    const renderBstCard = (node: BstNodeInfo) => (
+      <div className="bst-node-wrap">
+        <div className="bst-node-addr">{node.addr}</div>
+        <div className="bst-node-card">
+          <div className="bst-node-val">val: {node.val}</div>
+          <div className="bst-node-ptrs">
+            <span>L: {node.L ?? 'NULL'}</span>
+            <span>R: {node.R ?? 'NULL'}</span>
+          </div>
+        </div>
+      </div>
+    );
+
+    return (
+      <div className="memory-cards-stage">
+        <div className="mem-card stack">
+          <div className="mem-card-header">
+            <div className="mem-card-title">
+              <strong>STACK · main()</strong>
+            </div>
+          </div>
+          <div className="bst-stack-box">
+            <div className="mem-slot">
+              <div className="mem-slot-name" style={{ marginTop: 0, marginBottom: 4 }}>
+                <strong>root</strong>
+              </div>
+              <div className="mem-slot-box heap" style={{ borderRadius: 7 }}>
+                {bst?.root_addr ?? 'NULL'}
+              </div>
+              <div className="mem-slot-addr" style={{ marginTop: 4 }}>
+                {bst?.stack_addr ?? '0x7f0c18'}
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div className="mem-card heap">
+          <div className="mem-card-header">
+            <div className="mem-card-title">
+              <strong>HEAP · Tree Nodes</strong>
+            </div>
+          </div>
+          {!rootNode ? (
+            <div className="mem-card-empty">Tree is empty (`root == NULL`).</div>
+          ) : (
+            <div className="bst-tree-layout">
+              <div className="bst-level">{renderBstCard(rootNode)}</div>
+              {(leftChild || rightChild) && (
+                <>
+                  <div className="bst-branches">
+                    <span className={leftChild ? 'branch-line active' : 'branch-line'} />
+                    <span className={rightChild ? 'branch-line active' : 'branch-line'} />
+                  </div>
+                  <div className="bst-level children">
+                    <div>{leftChild ? renderBstCard(leftChild) : <div className="bst-null">NULL</div>}</div>
+                    <div>{rightChild ? renderBstCard(rightChild) : <div className="bst-null">NULL</div>}</div>
+                  </div>
+                </>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  // hash_table
+  const buckets = step.hash_table?.buckets ?? [];
+  return (
+    <div className="mem-card">
+      <div className="mem-card-header">
+        <div className="mem-card-title">
+          <strong>HEAP · Buckets + Chains</strong>
+        </div>
+      </div>
+      {buckets.length === 0 ? (
+        <div className="mem-card-empty">Step through `insert(...)` to populate hash buckets.</div>
+      ) : (
+        <div className="hash-rows">
+          {buckets.map((b) => (
+            <div key={b.idx} className="hash-row">
+              <div className="hash-bucket-col">
+                <div className="mem-slot-addr">{b.addr}</div>
+                <div className={`hash-bucket-box ${b.head ? 'filled' : ''}`}>{b.head ?? 'NULL'}</div>
+                <div className="mem-slot-name">bucket[{b.idx}]</div>
+              </div>
+
+              {b.chain.length > 0 && (
+                <div className="hash-chain">
+                  {b.chain.map((node) => (
+                    <React.Fragment key={node.addr}>
+                      <span className="chain-arrow">──▶</span>
+                      <div className="hash-node-wrap">
+                        <div className="mem-slot-addr">{node.addr}</div>
+                        <div className="hash-node-card">
+                          <div>key: {node.key}</div>
+                          <div>val: {node.val}</div>
+                          <div>next: {node.next ?? 'NULL'}</div>
+                        </div>
+                      </div>
+                    </React.Fragment>
+                  ))}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+};

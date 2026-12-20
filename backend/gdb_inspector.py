@@ -13,13 +13,110 @@ gdb.execute("set disable-randomization on")
 gdb.execute("b main")
 gdb.execute("run")
 
-rbp = int(gdb.parse_and_eval("$rbp"))
+rbp_main = int(gdb.parse_and_eval("$rbp"))
+heap_norm_map = {}
+
+def norm_heap(raw_addr):
+    if not raw_addr:
+        return None
+    if raw_addr not in heap_norm_map:
+        idx = len(heap_norm_map)
+        heap_norm_map[raw_addr] = f"0x5{(0x10 + idx * 0x30):04x}"
+    return heap_norm_map[raw_addr]
+
+def norm_stack(raw_addr):
+    off = raw_addr & 0xFFF
+    return f"0x7f{off:04x}"
+
+def read_c_string(val):
+    try:
+        s = val.string()
+        return s
+    except Exception:
+        return str(val)
+
+def read_bst(root_val, seen_addrs=None, out_nodes=None):
+    if seen_addrs is None:
+        seen_addrs = set()
+    if out_nodes is None:
+        out_nodes = []
+    try:
+        addr = int(root_val)
+        if addr == 0 or addr in seen_addrs or len(out_nodes) > 31:
+            return out_nodes
+        seen_addrs.add(addr)
+        deref = root_val.dereference()
+        fnames = [fld.name for fld in deref.type.strip_typedefs().fields() if fld.name]
+        v_key = "val" if "val" in fnames else ("value" if "value" in fnames else None)
+        l_key = "L" if "L" in fnames else ("left" if "left" in fnames else None)
+        r_key = "R" if "R" in fnames else ("right" if "right" in fnames else None)
+        if not (v_key and l_key and r_key):
+            return out_nodes
+        l_val = deref[l_key]
+        r_val = deref[r_key]
+        l_addr = int(l_val)
+        r_addr = int(r_val)
+        out_nodes.append({
+            "addr": norm_heap(addr),
+            "val": int(deref[v_key]),
+            "L": norm_heap(l_addr) if l_addr else None,
+            "R": norm_heap(r_addr) if r_addr else None,
+        })
+        if l_addr:
+            read_bst(l_val, seen_addrs, out_nodes)
+        if r_addr:
+            read_bst(r_val, seen_addrs, out_nodes)
+    except Exception:
+        pass
+    return out_nodes
+
+def read_hash_buckets(arr_val):
+    buckets = []
+    try:
+        t = arr_val.type.strip_typedefs()
+        esize = t.target().sizeof
+        count = t.sizeof // esize if esize else 0
+        for i in range(min(count, 16)):
+            head = arr_val[i]
+            head_addr = int(head)
+            chain = []
+            curr = head
+            seen = set()
+            while int(curr) != 0 and int(curr) not in seen and len(chain) < 10:
+                c_addr = int(curr)
+                seen.add(c_addr)
+                deref = curr.dereference()
+                fnames = [fld.name for fld in deref.type.strip_typedefs().fields() if fld.name]
+                k_str = read_c_string(deref["key"]) if "key" in fnames else "?"
+                v_num = int(deref["value"]) if "value" in fnames else (int(deref["val"]) if "val" in fnames else 0)
+                nxt = deref["next"] if "next" in fnames else None
+                nxt_addr = int(nxt) if nxt is not None else 0
+                chain.append({
+                    "addr": norm_heap(c_addr),
+                    "key": k_str,
+                    "val": v_num,
+                    "next": norm_heap(nxt_addr) if nxt_addr else None,
+                })
+                if nxt_addr == 0:
+                    break
+                curr = nxt
+            buckets.append({
+                "idx": i,
+                "addr": f"0x5{(i * 8):04x}",
+                "head": norm_heap(head_addr) if head_addr else None,
+                "chain": chain,
+            })
+    except Exception:
+        pass
+    return buckets
 
 def read_frame_state(f):
     locals_out = {}
     stack_ranges = []
-    heap_ptrs = []
     globals_ranges = []
+    matrix_2d = None
+    bst_info = None
+    hash_info = None
 
     block = f.block()
     seen = set()
@@ -36,92 +133,68 @@ def read_frame_state(f):
                 addr = int(val.address) if val.address is not None else None
 
                 if t.code == gdb.TYPE_CODE_ARRAY:
-                    esize = t.target().sizeof
-                    count = t.sizeof // esize if esize else 0
-                    elems = []
-                    for i in range(min(count, 64)):
-                        try:
-                            elems.append(str(val[i]))
-                        except Exception:
-                            elems.append("?")
-                    locals_out[sym.name] = {
-                        "kind": "array",
-                        "values": elems,
-                        "count": count,
-                    }
-                    if addr is not None:
-                        stack_ranges.append({
+                    inner = t.target().strip_typedefs()
+                    if inner.code == gdb.TYPE_CODE_ARRAY:
+                        # 2D array!
+                        rows = t.sizeof // t.target().sizeof
+                        cols = inner.sizeof // inner.target().sizeof
+                        grid = []
+                        for r in range(min(rows, 8)):
+                            row_vals = []
+                            for c in range(min(cols, 8)):
+                                try:
+                                    row_vals.append(str(val[r][c]))
+                                except Exception:
+                                    row_vals.append("?")
+                            grid.append(row_vals)
+                        matrix_2d = {
                             "name": sym.name,
-                            "kind": "array",
-                            "rel_rbp": addr - rbp,
-                            "size": t.sizeof,
-                            "elem_size": esize,
-                            "count": count,
-                        })
+                            "rows": rows,
+                            "cols": cols,
+                            "values": grid,
+                            "base_addr": norm_stack(addr) if addr else "0x7f0c00",
+                        }
+                        locals_out[sym.name] = {"kind": "array", "values": [x for row in grid for x in row], "count": rows * cols}
+                    else:
+                        esize = inner.sizeof
+                        count = t.sizeof // esize if esize else 0
+                        elems = []
+                        for i in range(min(count, 64)):
+                            try:
+                                elems.append(str(val[i]))
+                            except Exception:
+                                elems.append("?")
+                        locals_out[sym.name] = {"kind": "array", "values": elems, "count": count}
+                        if addr is not None:
+                            stack_ranges.append({
+                                "name": sym.name,
+                                "kind": "array",
+                                "rel_rbp": addr - rbp_main,
+                                "size": t.sizeof,
+                                "elem_size": esize,
+                                "count": count,
+                            })
                 elif t.code == gdb.TYPE_CODE_PTR:
                     ptr_val = int(val)
-                    # Format nicely
-                    locals_out[sym.name] = {
-                        "kind": "ptr",
-                        "value": hex(ptr_val) if ptr_val else "NULL",
-                    }
+                    tgt = t.target().strip_typedefs()
+                    locals_out[sym.name] = {"kind": "ptr", "value": hex(ptr_val) if ptr_val else "NULL"}
                     if addr is not None:
-                        stack_ranges.append({
-                            "name": sym.name,
-                            "kind": "scalar",
-                            "rel_rbp": addr - rbp,
-                            "size": t.sizeof,
-                        })
-                    # If pointer targets a struct or int on heap, capture sample
-                    if 0x400000 < ptr_val < 0x700000000000:
-                        tgt = t.target().strip_typedefs()
-                        if tgt.code == gdb.TYPE_CODE_INT:
-                            arr_elems = []
-                            for i in range(16):
-                                try:
-                                    arr_elems.append(str((val + i).dereference()))
-                                except Exception:
-                                    break
-                            if arr_elems:
-                                heap_ptrs.append({
-                                    "name": sym.name,
-                                    "ptr": hex(ptr_val),
-                                    "elem_size": tgt.sizeof,
-                                    "values": arr_elems,
-                                })
-                        elif tgt.code == gdb.TYPE_CODE_STRUCT:
-                            try:
-                                deref = val.dereference()
-                                fields = {}
-                                for fld in tgt.fields():
-                                    if fld.name:
-                                        fv = deref[fld.name]
-                                        fields[fld.name] = hex(int(fv)) if fv.type.strip_typedefs().code == gdb.TYPE_CODE_PTR else str(fv)
-                                heap_ptrs.append({
-                                    "name": sym.name,
-                                    "ptr": hex(ptr_val),
-                                    "struct_size": tgt.sizeof,
-                                    "fields": fields,
-                                })
-                            except Exception:
-                                pass
+                        stack_ranges.append({"name": sym.name, "kind": "scalar", "rel_rbp": addr - rbp_main, "size": t.sizeof})
+                    if sym.name == "root" and tgt.code == gdb.TYPE_CODE_STRUCT and f.name() == "main":
+                        nodes = read_bst(val)
+                        bst_info = {
+                            "root_addr": norm_heap(ptr_val) if ptr_val else None,
+                            "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
+                            "nodes": nodes,
+                        }
                 else:
-                    locals_out[sym.name] = {
-                        "kind": "scalar",
-                        "value": str(val),
-                    }
+                    locals_out[sym.name] = {"kind": "scalar", "value": str(val)}
                     if addr is not None:
-                        stack_ranges.append({
-                            "name": sym.name,
-                            "kind": "scalar",
-                            "rel_rbp": addr - rbp,
-                            "size": t.sizeof,
-                        })
+                        stack_ranges.append({"name": sym.name, "kind": "scalar", "rel_rbp": addr - rbp_main, "size": t.sizeof})
             except Exception:
                 pass
         block = block.superblock
 
-    # Also read globals defined in the main source file
     if block and block.is_global:
         for sym in block:
             if not sym.is_variable:
@@ -132,7 +205,9 @@ def read_frame_state(f):
                 val = sym.value(f)
                 t = val.type.strip_typedefs()
                 addr = int(val.address) if val.address is not None else None
-                if addr is not None and t.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_ARRAY, gdb.TYPE_CODE_FLT):
+                if sym.name == "buckets" and t.code == gdb.TYPE_CODE_ARRAY:
+                    hash_info = {"buckets": read_hash_buckets(val)}
+                elif addr is not None and t.code in (gdb.TYPE_CODE_INT, gdb.TYPE_CODE_ARRAY, gdb.TYPE_CODE_FLT):
                     if t.code == gdb.TYPE_CODE_ARRAY:
                         esize = t.target().sizeof
                         count = t.sizeof // esize if esize else 0
@@ -145,7 +220,38 @@ def read_frame_state(f):
             except Exception:
                 pass
 
-    return locals_out, stack_ranges, heap_ptrs, globals_ranges
+    return locals_out, stack_ranges, globals_ranges, matrix_2d, bst_info, hash_info
+
+def read_call_stack():
+    frames = []
+    try:
+        f = gdb.newest_frame()
+        while f is not None:
+            sal = f.find_sal()
+            if sal and sal.symtab and "program.c" in sal.symtab.filename:
+                fname = f.name() or "func"
+                args_list = []
+                block = f.block()
+                while block and not block.is_global:
+                    for sym in block:
+                        if sym.is_argument:
+                            try:
+                                args_list.append(f"{sym.name}={str(sym.value(f))}")
+                            except Exception:
+                                pass
+                    block = block.superblock
+                rbp_f = int(f.read_register("rbp"))
+                frames.append({
+                    "name": fname,
+                    "args": ", ".join(args_list),
+                    "addr": norm_stack(rbp_f),
+                    "line": sal.line,
+                })
+            f = f.older()
+    except Exception:
+        pass
+    frames.reverse()
+    return frames
 
 steps = []
 all_stack_ranges = {}
@@ -154,19 +260,22 @@ all_globals_ranges = {}
 for _ in range(450):
     try:
         f = gdb.selected_frame()
-        if f.name() != "main":
-            break
         sal = f.find_sal()
-        executed_line = sal.line if sal else None
-        gdb.execute("next", to_string=True)
+        if not sal or not sal.symtab or "program.c" not in sal.symtab.filename:
+            gdb.execute("finish", to_string=True)
+            continue
+        executed_line = sal.line
+        gdb.execute("step", to_string=True)
         try:
             f_after = gdb.selected_frame()
-            if f_after.name() == "main":
-                locs, srngs, hptrs, grngs = read_frame_state(f_after)
-            else:
-                locs, srngs, hptrs, grngs = read_frame_state(f)
+            sal_after = f_after.find_sal()
+            if not sal_after or not sal_after.symtab or "program.c" not in sal_after.symtab.filename:
+                gdb.execute("finish", to_string=True)
+                f_after = gdb.selected_frame()
+            locs, srngs, grngs, m2d, bst, hsh = read_frame_state(f_after)
+            cstack = read_call_stack()
         except Exception:
-            locs, srngs, hptrs, grngs = {}, [], [], []
+            locs, srngs, grngs, m2d, bst, hsh, cstack = {}, [], [], None, None, None, []
 
         for r in srngs:
             all_stack_ranges[r["name"]] = r
@@ -176,14 +285,17 @@ for _ in range(450):
         steps.append({
             "line": executed_line,
             "locals": locs,
-            "heap_ptrs": hptrs,
+            "frames": cstack,
+            "matrix_2d": m2d,
+            "bst": bst,
+            "hash_table": hsh,
         })
     except gdb.error:
         break
 
 print("GDB_JSON_START")
 print(json.dumps({
-    "rbp": rbp,
+    "rbp": rbp_main,
     "stack_ranges": list(all_stack_ranges.values()),
     "globals_ranges": list(all_globals_ranges.values()),
     "steps": steps,
@@ -194,8 +306,8 @@ print("GDB_JSON_END")
 
 def inspect_with_gdb(bin_path: Path, tmpdir: Path) -> dict[str, Any] | None:
     """
-    Step through `main` in GDB (-nx -batch) to collect declared variable bounds (rel_rbp, globals)
-    and exact post-line runtime values for every local/global variable.
+    Step through program.c in GDB (-nx -batch) to collect variable bounds, call frames,
+    2D matrices, BST nodes, hash buckets, and exact post-line runtime values.
     """
     if not shutil.which("gdb"):
         return None
@@ -208,7 +320,7 @@ def inspect_with_gdb(bin_path: Path, tmpdir: Path) -> dict[str, Any] | None:
             ["gdb", "-nx", "-batch", "-x", str(script_path), str(bin_path)],
             capture_output=True,
             text=True,
-            timeout=6,
+            timeout=8,
             cwd=str(tmpdir),
         )
         out = res.stdout

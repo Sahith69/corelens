@@ -12,6 +12,7 @@ import { CodePane } from './components/CodePane';
 import { DetailTabs } from './components/DetailTabs';
 import { MemoryCards } from './components/MemoryCards';
 import { PredictModal } from './components/PredictModal';
+import { StructureView } from './components/StructureView';
 import type { CacheConfig, DemoItem, RunResponse } from './types';
 import './App.css';
 
@@ -108,9 +109,17 @@ export function App() {
       .catch(() => {});
   }, [runProgram]);
 
+  const isCompare = modeId === COMPARE_ID && Boolean(compareListData);
   const timelineA = runData?.timeline ?? [];
   const timelineB = compareListData?.timeline ?? [];
-  const maxSteps = Math.max(timelineA.length, timelineB.length);
+  const gdbSteps = runData?.gdb_steps ?? [];
+  const activeView = !isCompare && activeDemo?.view && activeDemo.view !== 'memory' && gdbSteps.length > 0
+    ? activeDemo.view
+    : 'memory';
+  const maxSteps =
+    activeView !== 'memory'
+      ? gdbSteps.length
+      : Math.max(timelineA.length, timelineB.length);
 
   useEffect(() => {
     if (!isPlaying || maxSteps === 0) return;
@@ -141,11 +150,27 @@ export function App() {
     runProgram(found.code, cacheConfig, false);
   };
 
-  const isCompare = modeId === COMPARE_ID && Boolean(compareListData);
   const shownTimelineForCode = isCompare && codeTab === 'list' ? timelineB : timelineA;
   const shownCode =
     isCompare && arrayDemo && listDemo ? (codeTab === 'list' ? listDemo.code : arrayDemo.code) : code;
+  const currentGdbStep =
+    activeView !== 'memory' && gdbSteps.length > 0
+      ? gdbSteps[Math.min(currentIndex, gdbSteps.length - 1)]
+      : null;
   const currentEvent = shownTimelineForCode[Math.min(currentIndex, shownTimelineForCode.length - 1)] ?? null;
+  const activeLine = currentGdbStep ? currentGdbStep.line : currentEvent?.line;
+  const activeLocals = useMemo(() => {
+    if (!currentGdbStep) return currentEvent?.locals;
+    const out: Record<string, string> = {};
+    for (const [k, info] of Object.entries(currentGdbStep.locals ?? {})) {
+      if (info.kind === 'array') {
+        out[k] = `[${(info.values ?? []).slice(0, 12).join(', ')}]`;
+      } else {
+        out[k] = String(info.value ?? '?');
+      }
+    }
+    return out;
+  }, [currentGdbStep, currentEvent]);
 
   return (
     <div className="app-shell">
@@ -270,8 +295,8 @@ export function App() {
               }
               setCode(next);
             }}
-            activeLine={currentEvent?.line}
-            locals={currentEvent?.locals}
+            activeLine={activeLine}
+            locals={activeLocals}
             isPlaying={isPlaying}
           />
         </section>
@@ -294,6 +319,8 @@ export function App() {
                 showCacheInfo={true}
               />
             </div>
+          ) : activeView !== 'memory' ? (
+            <StructureView viewType={activeView} step={currentGdbStep} />
           ) : (
             <MemoryCards
               timeline={timelineA}

@@ -1,7 +1,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
-#define N 128
+#define N 5
 
 int main(void) {
     int *arr = (int *)malloc(N * sizeof(int));
