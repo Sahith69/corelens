@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Cpu,
+  Info,
+  Moon,
   Pause,
   Play,
   RotateCcw,
   SlidersHorizontal,
   Sparkles,
   StepForward,
+  Sun,
   Zap,
 } from 'lucide-react';
 import { CodePane } from './components/CodePane';
@@ -40,6 +43,14 @@ export function App() {
   const [showInspector, setShowInspector] = useState(false);
   const [showDemoPage, setShowDemoPage] = useState(false);
   const [codeEditing, setCodeEditing] = useState(false);
+  const [theme, setTheme] = useState<'light' | 'dark'>(() => {
+    return window.localStorage.getItem('corelens_theme') === 'dark' ? 'dark' : 'light';
+  });
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    window.localStorage.setItem('corelens_theme', theme);
+  }, [theme]);
 
   const [runData, setRunData] = useState<RunResponse | null>(null);
   const [compareListData, setCompareListData] = useState<RunResponse | null>(null);
@@ -109,11 +120,10 @@ export function App() {
         if (arr) {
           setModeId(arr.id);
           setCode(arr.code);
-          runProgram(arr.code, DEFAULT_CONFIG, false);
         }
       })
       .catch(() => {});
-  }, [runProgram]);
+  }, []);
 
   const isCompare = modeId === COMPARE_ID && Boolean(compareListData);
   const timelineA = useMemo(() => runData?.timeline ?? [], [runData]);
@@ -159,17 +169,17 @@ export function App() {
     return impl === 'stack' && d.stack_code ? d.stack_code : d.code;
   }, []);
 
-  const handleSelectMode = (id: string, overrideImpl?: 'heap' | 'stack') => {
+  const handleSelectMode = (id: string, overrideImpl?: 'heap' | 'stack', autoRun = false) => {
     const nextImpl = overrideImpl ?? implMode;
     if (overrideImpl) setImplMode(overrideImpl);
     setModeId(id);
     setIsPlaying(false);
     setCurrentIndex(0);
     setPredictChoice(null);
+    setRunData(null);
+    setCompareListData(null);
     if (id === CUSTOM_ID) {
       setCode('');
-      setRunData(null);
-      setCompareListData(null);
       setCodeEditing(true);
       return;
     }
@@ -178,21 +188,21 @@ export function App() {
       const arrSrc = getDemoCode(arrayDemo, nextImpl);
       const lstSrc = getDemoCode(listDemo, nextImpl);
       setCode(codeTab === 'array' ? arrSrc : lstSrc);
-      runProgram(arrSrc, cacheConfig, true, lstSrc);
+      if (autoRun) runProgram(arrSrc, cacheConfig, true, lstSrc);
       return;
     }
     const found = demos.find((d) => d.id === id);
     if (!found) return;
     const src = getDemoCode(found, nextImpl);
     setCode(src);
-    runProgram(src, cacheConfig, false);
+    if (autoRun) runProgram(src, cacheConfig, false);
   };
 
   const handleSwitchImpl = (nextImpl: 'heap' | 'stack') => {
     if (nextImpl === implMode) return;
     setImplMode(nextImpl);
     if (modeId === CUSTOM_ID) return;
-    handleSelectMode(modeId, nextImpl);
+    handleSelectMode(modeId, nextImpl, false);
   };
 
   const shownTimelineForCode = isCompare && codeTab === 'list' ? timelineB : timelineA;
@@ -249,6 +259,24 @@ export function App() {
             <option value={COMPARE_ID}>Array vs. Linked List (Side-by-Side)</option>
           </select>
 
+          <button
+            className="toolbar-btn run-btn"
+            onClick={() => {
+              setCodeEditing(false);
+              if (modeId === COMPARE_ID && arrayDemo && listDemo) {
+                const arrSrc = getDemoCode(arrayDemo, implMode);
+                const lstSrc = getDemoCode(listDemo, implMode);
+                runProgram(arrSrc, cacheConfig, true, lstSrc);
+              } else {
+                runProgram(code, cacheConfig, false);
+              }
+            }}
+            disabled={running || (modeId === CUSTOM_ID && !code.trim())}
+            title="Compile and run C code"
+          >
+            <Zap size={14} /> {running ? 'Running...' : 'Run'}
+          </button>
+
           <div className="impl-segmented" role="group" aria-label="Memory implementation">
             <button
               className={`impl-btn ${implMode === 'heap' ? 'active heap' : ''}`}
@@ -280,22 +308,6 @@ export function App() {
             title="Open interactive CoreLens Demo Tour"
           >
             <Sparkles size={14} /> Demo
-          </button>
-
-          <button
-            className="toolbar-btn subtle"
-            onClick={() => {
-              setCodeEditing(false);
-              if (modeId === COMPARE_ID && arrayDemo && listDemo) {
-                runProgram(arrayDemo.code, cacheConfig, true, listDemo.code);
-              } else {
-                runProgram(code, cacheConfig, false);
-              }
-            }}
-            disabled={running || !code.trim()}
-            title="Compile and run C code"
-          >
-            <Zap size={14} /> {running ? 'Running...' : 'Run'}
           </button>
         </div>
 
@@ -351,11 +363,35 @@ export function App() {
             <RotateCcw size={14} />
           </button>
 
+          <button
+            className="icon-btn"
+            onClick={() => setTheme((t) => (t === 'light' ? 'dark' : 'light'))}
+            title={theme === 'light' ? 'Switch to dark theme' : 'Switch to light theme'}
+            aria-label="Toggle theme"
+          >
+            {theme === 'light' ? <Moon size={14} /> : <Sun size={14} />}
+          </button>
+
           <span className="step-counter">
             {maxSteps > 0 ? `${currentIndex + 1} / ${maxSteps}` : '0 / 0'}
           </span>
         </div>
       </header>
+
+      {/* Contextual Heap vs Stack explainer when switching demos/modes */}
+      <div className={`context-explainer ${implMode}`}>
+        <Info size={14} className="context-icon" />
+        <span className="context-mode-badge">
+          {modeId === CUSTOM_ID ? 'Custom C' : implMode === 'heap' ? 'Heap (malloc)' : 'Stack (no malloc)'}
+        </span>
+        <span className="context-text">
+          {modeId === CUSTOM_ID
+            ? 'Write or paste any C code, then click Run — CoreLens automatically detects Stack variables, Heap allocations, Call Frames, 2D Grids, Trees, or Hash Tables.'
+            : implMode === 'heap'
+              ? `Heap mode allocates data dynamically with malloc() (0x5... addresses) while a pointer on the Stack (0x7f...) points to it. ${activeDemo?.description ?? ''} Click Run to trace.`
+              : `Stack mode keeps everything as local variables inside main()'s Stack frame (0x7f... addresses) with zero malloc() — automatic lifetime, simpler for beginners. ${activeDemo?.description ?? ''} Click Run to trace.`}
+        </span>
+      </div>
 
       <main className="workspace-grid">
         <section className="left-col">
@@ -471,7 +507,7 @@ export function App() {
           onClose={() => setShowDemoPage(false)}
           onTryDemo={(demoId, impl) => {
             setShowDemoPage(false);
-            handleSelectMode(demoId, impl);
+            handleSelectMode(demoId, impl, true);
           }}
         />
       )}
