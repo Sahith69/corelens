@@ -65,36 +65,50 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
     }
     const baseInt = parseInt(mat.base_addr, 16) || 0x7f0c00;
     const fmtAddr = (idx: number) => `0x${(baseInt + idx * 4).toString(16)}`;
+    const rowThemes = ['row-green', 'row-blue', 'row-amber', 'row-purple'];
+    const memThemes = ['stack', 'heap', 'globals', 'purple'];
 
     return (
       <div className="memory-cards-stage">
         <div className="mem-card">
           <div className="mem-card-header">
             <div className="mem-card-title">
-              <strong>Logical Grid</strong>
+              <strong>
+                Logical Grid ({mat.rows} × {mat.cols})
+              </strong>
             </div>
           </div>
-          <div className="logical-grid-wrap">
-            <div className="logical-grid-row head">
-              <div className="logical-row-lbl" />
-              {Array.from({ length: mat.cols }, (_, c) => (
-                <div key={c} className="logical-col-hdr">
-                  Col {c}
-                </div>
-              ))}
-            </div>
-            {mat.values.map((rowVals, rIdx) => (
-              <div key={rIdx} className="logical-grid-row">
-                <div className="logical-row-lbl">Row {rIdx}</div>
-                <div className={`logical-row-cells ${rIdx === 0 ? 'row-green' : 'row-blue'}`}>
-                  {rowVals.map((val, cIdx) => (
-                    <div key={cIdx} className="logical-cell">
-                      {val}
+          <div className="logical-grid-scroll">
+            <div className="logical-grid-wrap">
+              <div className="logical-grid-row head">
+                <div className="logical-row-lbl" />
+                <div
+                  className="logical-col-headers"
+                  style={{ gridTemplateColumns: `repeat(${mat.cols}, minmax(44px, 1fr))` }}
+                >
+                  {Array.from({ length: mat.cols }, (_, c) => (
+                    <div key={c} className="logical-col-hdr">
+                      Col {c}
                     </div>
                   ))}
                 </div>
               </div>
-            ))}
+              {mat.values.map((rowVals, rIdx) => (
+                <div key={rIdx} className="logical-grid-row">
+                  <div className="logical-row-lbl">Row {rIdx}</div>
+                  <div
+                    className={`logical-row-cells ${rowThemes[rIdx % rowThemes.length]}`}
+                    style={{ gridTemplateColumns: `repeat(${mat.cols}, minmax(44px, 1fr))` }}
+                  >
+                    {rowVals.map((val, cIdx) => (
+                      <div key={cIdx} className="logical-cell">
+                        {val}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           </div>
         </div>
 
@@ -108,13 +122,15 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
             {mat.values.map((rowVals, rIdx) => (
               <div key={rIdx} className="flat-matrix-group">
                 <div className="flat-row-bracket">Row {rIdx}</div>
-                <div className="mem-boxes-strip">
+                <div className="mem-boxes-strip flat-strip">
                   {rowVals.map((val, cIdx) => {
                     const flatIdx = rIdx * mat.cols + cIdx;
                     return (
-                      <div key={cIdx} className="mem-slot contiguous">
+                      <div key={cIdx} className="mem-slot compact contiguous">
                         <div className="mem-slot-addr">{fmtAddr(flatIdx)}</div>
-                        <div className={`mem-slot-box ${rIdx === 0 ? 'stack' : 'heap'}`}>{val}</div>
+                        <div className={`mem-slot-box compact ${memThemes[rIdx % memThemes.length]}`}>
+                          {val}
+                        </div>
                         <div className="mem-slot-name">
                           {mat.name}[{rIdx}][{cIdx}]
                         </div>

@@ -934,10 +934,14 @@
 }
 
 /* 2D Matrix */
+.logical-grid-scroll {
+  overflow-x: auto;
+}
 .logical-grid-wrap {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  min-width: max-content;
 }
 .logical-grid-row {
   display: flex;
@@ -946,12 +950,16 @@
 }
 .logical-row-lbl {
   width: 52px;
+  flex-shrink: 0;
   font-size: 0.76rem;
   color: #64748b;
   text-align: right;
 }
-.logical-col-hdr {
+.logical-col-headers {
   flex: 1;
+  display: grid;
+}
+.logical-col-hdr {
   text-align: center;
   font-size: 0.76rem;
   color: #64748b;
@@ -959,7 +967,6 @@
 .logical-row-cells {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
   border-radius: 7px;
   overflow: hidden;
 }
@@ -970,6 +977,30 @@
 .logical-row-cells.row-blue {
   border: 1.5px solid #3b82f6;
   background: #eff6ff;
+}
+.logical-row-cells.row-amber {
+  border: 1.5px solid #f59e0b;
+  background: #fffbeb;
+}
+.logical-row-cells.row-purple {
+  border: 1.5px solid #a855f7;
+  background: #faf5ff;
+}
+.mem-slot-box.purple {
+  border-color: #a855f7;
+  background: #faf5ff;
+  color: #581c87;
+}
+.mem-slot.compact {
+  min-width: 62px;
+}
+.mem-slot-box.compact {
+  min-width: 60px;
+  height: 40px;
+  font-size: 0.88rem;
+}
+.flat-strip {
+  overflow-x: visible;
 }
 .logical-cell {
   padding: 10px;
