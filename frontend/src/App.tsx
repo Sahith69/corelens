@@ -138,6 +138,7 @@ export function App() {
   const handleSelectMode = (id: string) => {
     setModeId(id);
     setIsPlaying(false);
+    setCurrentIndex(0);
     setPredictChoice(null);
     if (id === COMPARE_ID && arrayDemo && listDemo) {
       setCode(codeTab === 'array' ? arrayDemo.code : listDemo.code);

@@ -31,7 +31,8 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
           </div>
           <div className="frames-list">
             {frames.map((fr, idx) => {
-              const isLeafReturn = idx === frames.length - 1 && fr.args.includes('n=1');
+              const isLeafReturn =
+                idx === frames.length - 1 && fr.args.includes('n=1') && step.line === 5;
               return (
                 <div key={`${fr.name}-${fr.addr}-${idx}`} className="call-frame-card">
                   <div className="call-frame-head">
@@ -136,21 +137,37 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
       nodeByAddr.set(n.addr, n);
     }
     const rootNode = bst?.root_addr ? nodeByAddr.get(bst.root_addr) ?? null : null;
-    const leftChild = rootNode?.L ? nodeByAddr.get(rootNode.L) ?? null : null;
-    const rightChild = rootNode?.R ? nodeByAddr.get(rootNode.R) ?? null : null;
-
-    const renderBstCard = (node: BstNodeInfo) => (
-      <div className="bst-node-wrap">
-        <div className="bst-node-addr">{node.addr}</div>
-        <div className="bst-node-card">
-          <div className="bst-node-val">val: {node.val}</div>
-          <div className="bst-node-ptrs">
-            <span>L: {node.L ?? 'NULL'}</span>
-            <span>R: {node.R ?? 'NULL'}</span>
+    const renderSubtree = (node: BstNodeInfo, depth: number = 0): React.ReactNode => {
+      if (depth > 4) return null;
+      const lChild = node.L ? nodeByAddr.get(node.L) ?? null : null;
+      const rChild = node.R ? nodeByAddr.get(node.R) ?? null : null;
+      return (
+        <div className="bst-subtree">
+          <div className="bst-node-wrap">
+            <div className="bst-node-addr">{node.addr}</div>
+            <div className="bst-node-card">
+              <div className="bst-node-val">val: {node.val}</div>
+              <div className="bst-node-ptrs">
+                <span>L: {node.L ?? 'NULL'}</span>
+                <span>R: {node.R ?? 'NULL'}</span>
+              </div>
+            </div>
           </div>
+          {(lChild || rChild) && (
+            <>
+              <div className="bst-branches">
+                <span className={lChild ? 'branch-line active' : 'branch-line'} />
+                <span className={rChild ? 'branch-line active' : 'branch-line'} />
+              </div>
+              <div className="bst-level children">
+                <div>{lChild ? renderSubtree(lChild, depth + 1) : <div className="bst-null">NULL</div>}</div>
+                <div>{rChild ? renderSubtree(rChild, depth + 1) : <div className="bst-null">NULL</div>}</div>
+              </div>
+            </>
+          )}
         </div>
-      </div>
-    );
+      );
+    };
 
     return (
       <div className="memory-cards-stage">
@@ -184,21 +201,7 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
           {!rootNode ? (
             <div className="mem-card-empty">Tree is empty (`root == NULL`).</div>
           ) : (
-            <div className="bst-tree-layout">
-              <div className="bst-level">{renderBstCard(rootNode)}</div>
-              {(leftChild || rightChild) && (
-                <>
-                  <div className="bst-branches">
-                    <span className={leftChild ? 'branch-line active' : 'branch-line'} />
-                    <span className={rightChild ? 'branch-line active' : 'branch-line'} />
-                  </div>
-                  <div className="bst-level children">
-                    <div>{leftChild ? renderBstCard(leftChild) : <div className="bst-null">NULL</div>}</div>
-                    <div>{rightChild ? renderBstCard(rightChild) : <div className="bst-null">NULL</div>}</div>
-                  </div>
-                </>
-              )}
-            </div>
+            <div className="bst-tree-layout">{renderSubtree(rootNode)}</div>
           )}
         </div>
       </div>

@@ -220,6 +220,35 @@ def read_frame_state(f):
             except Exception:
                 pass
 
+    # If currently inside a helper function (e.g. insert/create_node), also read `root` from main's frame
+    if bst_info is None:
+        try:
+            anc = f.older()
+            while anc is not None:
+                if anc.name() == "main":
+                    anc_block = anc.block()
+                    while anc_block and not anc_block.is_global:
+                        for sym in anc_block:
+                            if sym.name == "root" and (sym.is_variable or sym.is_argument):
+                                val = sym.value(anc)
+                                t = val.type.strip_typedefs()
+                                if t.code == gdb.TYPE_CODE_PTR and t.target().strip_typedefs().code == gdb.TYPE_CODE_STRUCT:
+                                    ptr_val = int(val)
+                                    addr = int(val.address) if val.address is not None else None
+                                    bst_info = {
+                                        "root_addr": norm_heap(ptr_val) if ptr_val else None,
+                                        "stack_addr": norm_stack(addr) if addr else "0x7f0c18",
+                                        "nodes": read_bst(val),
+                                    }
+                                    break
+                        if bst_info is not None:
+                            break
+                        anc_block = anc_block.superblock
+                    break
+                anc = anc.older()
+        except Exception:
+            pass
+
     return locals_out, stack_ranges, globals_ranges, matrix_2d, bst_info, hash_info
 
 def read_call_stack():
@@ -281,6 +310,10 @@ for _ in range(450):
             all_stack_ranges[r["name"]] = r
         for r in grngs:
             all_globals_ranges[r["name"]] = r
+
+        # Skip trailing step after main() has already returned into libc
+        if not cstack:
+            break
 
         steps.append({
             "line": executed_line,
