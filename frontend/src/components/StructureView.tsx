@@ -240,7 +240,11 @@ export const StructureView: React.FC<Props> = ({ viewType, step }) => {
         {nodes.length === 0 ? (
           <div className="mem-card-empty">Step through the program to build the linked list.</div>
         ) : (
-          <div className="hash-chain" style={{ padding: '12px 4px', overflowX: 'auto' }}>
+          <div
+            className="hash-chain ll-chain-movable"
+            style={{ padding: '12px 4px' }}
+            title="Scroll horizontally to move along the linked list"
+          >
             {nodes.map((node, idx) => (
               <React.Fragment key={`${node.addr}-${idx}`}>
                 {idx > 0 && <span className="chain-arrow">──▶</span>}

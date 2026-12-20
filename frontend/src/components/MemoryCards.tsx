@@ -42,6 +42,8 @@ export const MemoryCards: React.FC<Props> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boxRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const stripRefs = useRef<Map<string, HTMLDivElement>>(new Map());
+  const dragState = useRef<{ el: HTMLDivElement; startX: number; scrollLeft: number } | null>(null);
   const [arrows, setArrows] = useState<ArrowGeom[]>([]);
 
   const clampedIdx = timeline.length > 0 ? Math.min(currentIndex, timeline.length - 1) : -1;
@@ -119,18 +121,8 @@ export const MemoryCards: React.FC<Props> = ({
     const stack = all.filter((b) => b.region === 'stack').sort((a, b) => a.order - b.order);
     const globals = all.filter((b) => b.region === 'globals').sort((a, b) => a.order - b.order);
 
-    // Keep a clean sliding window if there are > 12 heap boxes so they stay large & readable
-    const windowLimit = 10;
-    let visibleHeap = heap;
-    if (heap.length > windowLimit) {
-      const activePos = heap.findIndex((b) => b.addr === curAddr);
-      const center = activePos >= 0 ? activePos : heap.length - 1;
-      const start = Math.max(0, Math.min(center - Math.floor(windowLimit / 2), heap.length - windowLimit));
-      visibleHeap = heap.slice(start, start + windowLimit);
-    }
-
     return {
-      heapBoxes: visibleHeap,
+      heapBoxes: heap,
       stackBoxes: stack,
       globalsBoxes: globals,
       activeAddr: curAddr,
@@ -237,9 +229,42 @@ export const MemoryCards: React.FC<Props> = ({
     return () => window.removeEventListener('resize', recomputeArrows);
   }, [recomputeArrows]);
 
+  // Keep the active box centered inside its own horizontal strip (without scrolling the page)
+  useEffect(() => {
+    if (!activeAddr) return;
+    const boxEl = boxRefs.current.get(activeAddr);
+    const stripEl = boxEl?.closest('.mem-boxes-strip') as HTMLDivElement | null;
+    if (!boxEl || !stripEl) return;
+    const targetLeft = boxEl.offsetLeft - stripEl.clientWidth / 2 + boxEl.clientWidth / 2;
+    stripEl.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+  }, [activeAddr]);
+
   const setBoxRef = (addr: string) => (el: HTMLDivElement | null) => {
     if (el) boxRefs.current.set(addr, el);
     else boxRefs.current.delete(addr);
+  };
+
+  const setStripRef = (variant: string) => (el: HTMLDivElement | null) => {
+    if (el) stripRefs.current.set(variant, el);
+    else stripRefs.current.delete(variant);
+  };
+
+  const handleStripMouseDown = (e: React.MouseEvent<HTMLDivElement>) => {
+    const el = e.currentTarget;
+    dragState.current = { el, startX: e.pageX - el.offsetLeft, scrollLeft: el.scrollLeft };
+  };
+
+  const handleStripMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const st = dragState.current;
+    if (!st) return;
+    e.preventDefault();
+    const x = e.pageX - st.el.offsetLeft;
+    st.el.scrollLeft = st.scrollLeft - (x - st.startX);
+    recomputeArrows();
+  };
+
+  const handleStripMouseUp = () => {
+    dragState.current = null;
   };
 
   const arrayBase = (name: string): string | null => {
@@ -283,7 +308,16 @@ export const MemoryCards: React.FC<Props> = ({
           (boxes.length === 0 ? (
             <div className="mem-card-empty">{emptyText}</div>
           ) : (
-            <div className="mem-boxes-strip">
+            <div
+              ref={setStripRef(variant)}
+              className="mem-boxes-strip movable"
+              onScroll={recomputeArrows}
+              onMouseDown={handleStripMouseDown}
+              onMouseMove={handleStripMouseMove}
+              onMouseUp={handleStripMouseUp}
+              onMouseLeave={handleStripMouseUp}
+              title={boxes.length > 6 ? 'Drag or scroll horizontally to move across boxes' : undefined}
+            >
               {boxes.map((box, idx) => {
                 const isActive = box.addr === activeAddr && activeResult !== 'syscall';
                 const prev = idx > 0 ? boxes[idx - 1] : null;

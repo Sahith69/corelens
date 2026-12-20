@@ -467,7 +467,15 @@
   display: flex;
   align-items: flex-start;
   overflow-x: auto;
-  padding: 4px 2px 6px;
+  padding: 4px 2px 8px;
+  scrollbar-width: thin;
+}
+.mem-boxes-strip.movable {
+  cursor: grab;
+  user-select: none;
+}
+.mem-boxes-strip.movable:active {
+  cursor: grabbing;
 }
 
 .mem-slot {
@@ -1411,4 +1419,14 @@
 [data-theme="dark"] .ds-seg.is-on {
   background: #1e293b;
   color: #f8fafc;
+}
+
+.ll-chain-movable {
+  flex-wrap: nowrap !important;
+  overflow-x: auto;
+  scrollbar-width: thin;
+  cursor: grab;
+}
+.ll-chain-movable:active {
+  cursor: grabbing;
 }
