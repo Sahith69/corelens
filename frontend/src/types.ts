@@ -152,6 +152,7 @@ export interface DemoItem {
   view?: 'memory' | 'call_frames' | 'matrix_2d' | 'bst_tree' | 'hash_table';
   description: string;
   code: string;
+  stack_code?: string;
   quiz: DemoQuiz;
 }
 

@@ -5,10 +5,12 @@ import {
   Play,
   RotateCcw,
   SlidersHorizontal,
+  Sparkles,
   StepForward,
   Zap,
 } from 'lucide-react';
 import { CodePane } from './components/CodePane';
+import { DemoShowcase } from './components/DemoShowcase';
 import { DetailTabs } from './components/DetailTabs';
 import { MemoryCards } from './components/MemoryCards';
 import { PredictModal } from './components/PredictModal';
@@ -29,12 +31,14 @@ const CUSTOM_ID = '__custom_code__';
 export function App() {
   const [demos, setDemos] = useState<DemoItem[]>([]);
   const [modeId, setModeId] = useState<string>('array_traversal');
+  const [implMode, setImplMode] = useState<'heap' | 'stack'>('heap');
   const [codeTab, setCodeTab] = useState<'array' | 'list'>('array');
   const [code, setCode] = useState<string>('');
 
   const [cacheConfig] = useState<CacheConfig>(DEFAULT_CONFIG);
   const [showCacheOverlay, setShowCacheOverlay] = useState(false);
   const [showInspector, setShowInspector] = useState(false);
+  const [showDemoPage, setShowDemoPage] = useState(false);
   const [codeEditing, setCodeEditing] = useState(false);
 
   const [runData, setRunData] = useState<RunResponse | null>(null);
@@ -151,7 +155,13 @@ export function App() {
     return () => window.clearInterval(timer);
   }, [isPlaying, maxSteps]);
 
-  const handleSelectMode = (id: string) => {
+  const getDemoCode = useCallback((d: DemoItem, impl: 'heap' | 'stack') => {
+    return impl === 'stack' && d.stack_code ? d.stack_code : d.code;
+  }, []);
+
+  const handleSelectMode = (id: string, overrideImpl?: 'heap' | 'stack') => {
+    const nextImpl = overrideImpl ?? implMode;
+    if (overrideImpl) setImplMode(overrideImpl);
     setModeId(id);
     setIsPlaying(false);
     setCurrentIndex(0);
@@ -165,19 +175,33 @@ export function App() {
     }
     setCodeEditing(false);
     if (id === COMPARE_ID && arrayDemo && listDemo) {
-      setCode(codeTab === 'array' ? arrayDemo.code : listDemo.code);
-      runProgram(arrayDemo.code, cacheConfig, true, listDemo.code);
+      const arrSrc = getDemoCode(arrayDemo, nextImpl);
+      const lstSrc = getDemoCode(listDemo, nextImpl);
+      setCode(codeTab === 'array' ? arrSrc : lstSrc);
+      runProgram(arrSrc, cacheConfig, true, lstSrc);
       return;
     }
     const found = demos.find((d) => d.id === id);
     if (!found) return;
-    setCode(found.code);
-    runProgram(found.code, cacheConfig, false);
+    const src = getDemoCode(found, nextImpl);
+    setCode(src);
+    runProgram(src, cacheConfig, false);
+  };
+
+  const handleSwitchImpl = (nextImpl: 'heap' | 'stack') => {
+    if (nextImpl === implMode) return;
+    setImplMode(nextImpl);
+    if (modeId === CUSTOM_ID) return;
+    handleSelectMode(modeId, nextImpl);
   };
 
   const shownTimelineForCode = isCompare && codeTab === 'list' ? timelineB : timelineA;
   const shownCode =
-    isCompare && arrayDemo && listDemo ? (codeTab === 'list' ? listDemo.code : arrayDemo.code) : code;
+    isCompare && arrayDemo && listDemo
+      ? codeTab === 'list'
+        ? getDemoCode(listDemo, implMode)
+        : getDemoCode(arrayDemo, implMode)
+      : code;
   const currentGdbStep =
     activeView !== 'memory' && gdbSteps.length > 0
       ? gdbSteps[Math.min(currentIndex, gdbSteps.length - 1)]
@@ -225,12 +249,37 @@ export function App() {
             <option value={COMPARE_ID}>Array vs. Linked List (Side-by-Side)</option>
           </select>
 
+          <div className="impl-segmented" role="group" aria-label="Memory implementation">
+            <button
+              className={`impl-btn ${implMode === 'heap' ? 'active heap' : ''}`}
+              onClick={() => handleSwitchImpl('heap')}
+              title="Heap (malloc) implementation"
+            >
+              Heap
+            </button>
+            <button
+              className={`impl-btn ${implMode === 'stack' ? 'active stack' : ''}`}
+              onClick={() => handleSwitchImpl('stack')}
+              title="Stack (no malloc) implementation"
+            >
+              Stack
+            </button>
+          </div>
+
           <button
             className={`toolbar-btn ${modeId === CUSTOM_ID ? 'active' : 'subtle'}`}
             onClick={() => handleSelectMode(CUSTOM_ID)}
             title="Write your own custom C code"
           >
             Custom
+          </button>
+
+          <button
+            className="toolbar-btn subtle"
+            onClick={() => setShowDemoPage(true)}
+            title="Open interactive CoreLens Demo Tour"
+          >
+            <Sparkles size={14} /> Demo
           </button>
 
           <button
@@ -416,6 +465,16 @@ export function App() {
         }}
         onSkip={() => setPredictOpen(false)}
       />
+
+      {showDemoPage && (
+        <DemoShowcase
+          onClose={() => setShowDemoPage(false)}
+          onTryDemo={(demoId, impl) => {
+            setShowDemoPage(false);
+            handleSelectMode(demoId, impl);
+          }}
+        />
+      )}
     </div>
   );
 }

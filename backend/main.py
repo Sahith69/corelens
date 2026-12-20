@@ -145,13 +145,145 @@ def health() -> HealthResponse:
     return HealthResponse(status="ok", os=f"{platform.system()} {platform.release()}", tools=tools, notes=notes)
 
 
+STACK_VARIANTS: dict[str, str] = {
+    "array_traversal": """#include <stdio.h>
+
+int main(void) {
+    int arr[3] = {10, 20, 30};
+    int sum = 0;
+
+    for (int i = 0; i < 3; i++) {
+        sum = sum + arr[i];
+    }
+
+    printf("Sum = %d\\n", sum);
+    return 0;
+}
+""",
+    "factorial": """#include <stdio.h>
+
+int factorial(int n) {
+    if (n == 1) return 1;
+    return n * factorial(n - 1);
+}
+
+int main(void) {
+    int ans = factorial(3);
+    printf("Answer = %d\\n", ans);
+    return 0;
+}
+""",
+    "matrix": """#include <stdio.h>
+
+int main(void) {
+    int grid[2][2] = {
+        {1, 2},
+        {3, 4}
+    };
+
+    printf("%d %d %d %d\\n", grid[0][0], grid[0][1], grid[1][0], grid[1][1]);
+    return 0;
+}
+""",
+    "bst": """#include <stdio.h>
+
+struct Node {
+    int val;
+    struct Node *left;
+    struct Node *right;
+};
+
+int main(void) {
+    struct Node left  = {10, NULL, NULL};
+    struct Node right = {30, NULL, NULL};
+    struct Node root  = {20, &left, &right};
+
+    printf("Root = %d\\n", root.val);
+    printf("Left = %d, Right = %d\\n", root.left->val, root.right->val);
+    return 0;
+}
+""",
+    "hash": """#include <stdio.h>
+
+struct Node {
+    int key;
+    struct Node *next;
+};
+
+int main(void) {
+    struct Node *table[3] = {NULL, NULL, NULL};
+
+    struct Node a = {10, NULL};
+    struct Node b = {13, &a}; // same bucket as 10
+
+    table[1] = &b; // 13 -> 10
+
+    printf("Bucket 1: %d -> %d\\n", table[1]->key, table[1]->next->key);
+    return 0;
+}
+""",
+    "linked_list_traversal": """#include <stdio.h>
+
+struct Node {
+    int data;
+    struct Node *next;
+};
+
+int main(void) {
+    struct Node n3 = {30, NULL};
+    struct Node n2 = {20, &n3};
+    struct Node n1 = {10, &n2};
+
+    struct Node *curr = &n1;
+    while (curr != NULL) {
+        printf("%d -> ", curr->data);
+        curr = curr->next;
+    }
+    printf("NULL\\n");
+    return 0;
+}
+""",
+    "pool_list": """#include <stdio.h>
+
+struct Node {
+    int data;
+    struct Node *next;
+};
+
+int main(void) {
+    struct Node pool[3];
+
+    pool[0].data = 10; pool[0].next = &pool[1];
+    pool[1].data = 20; pool[1].next = &pool[2];
+    pool[2].data = 30; pool[2].next = NULL;
+
+    printf("%d -> %d -> %d -> NULL\\n", pool[0].data, pool[1].data, pool[2].data);
+    return 0;
+}
+""",
+    "stack_heap_syscalls": """#include <stdio.h>
+
+int global_counter = 10;
+
+int main(void) {
+    int stack_val = 42;
+    int arr[3] = {52, 53, 54};
+
+    printf("stack=%d global=%d arr[0]=%d\\n", stack_val, global_counter, arr[0]);
+    return 0;
+}
+""",
+}
+
+
 @app.get("/api/demos")
 def list_demos() -> dict[str, Any]:
     demos = []
     for meta in DEMO_METADATA:
         path = DEMOS_DIR / meta["file"]
         code = path.read_text(encoding="utf-8") if path.exists() else ""
-        demos.append({**meta, "code": code})
+        stack_code = STACK_VARIANTS.get(meta["id"], code)
+        demos.append({**meta, "code": code, "stack_code": stack_code})
     return {"demos": demos}
 
 
